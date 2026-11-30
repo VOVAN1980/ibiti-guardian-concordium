@@ -35,7 +35,7 @@
         "description": "Verified by Concordium badge — on-chain agent identity in a CIS-8004 registry",
         "required": false,
         "params": {
-          "tokenAddress": null,
+          "tokenAddress": "ccd:4221332d34e1694168c2a0c0b3fd0f27/cis-2:JyP9UZq1sLSKtgrt5NhHA",
           "owner": {
             "account": "ccd:4221332d34e1694168c2a0c0b3fd0f27:37ugqB4prHXGtRY5YGJYd89nk8b8i5mAtLBmJcwv1qVJCgiDJJ"
           },
@@ -47,7 +47,7 @@
           "verify": "Resolve tokenAddress via CIS-8004 agent_of; confirm owner + status=Active + card SHA-256 == metadata_hash.",
           "verification": {
             "service": "Concordium Agent Registry",
-            "verifyUrl": "https://agent-registry-mcp.concordium.com/v1/badge-check/37ugqB4prHXGtRY5YGJYd89nk8b8i5mAtLBmJcwv1qVJCgiDJJ",
+            "verifyUrl": "https://agent-registry-mcp.concordium.com/v1/badge-check/JyP9UZq1sLSKtgrt5NhHA",
             "mcp": "https://agent-registry-mcp.concordium.com/mcp",
             "docs": "https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html"
           }
@@ -59,5 +59,11 @@
     "organization": "IBITI Labs",
     "url": "https://vovan1980.github.io/IBITILabs/"
   },
-  "documentationUrl": "https://github.com/VOVAN1980/ibiti-guardian"
+  "documentationUrl": "https://github.com/VOVAN1980/ibiti-guardian",
+  "registrations": [
+    {
+      "agentId": 1572,
+      "agentRegistry": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0"
+    }
+  ]
 }
