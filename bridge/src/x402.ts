@@ -60,7 +60,16 @@ export function facilitatorApp(sponsor: LoadedAccount, payTo: string) {
   app.get('/supported', (_q, r) => r.json(fac.getSupported()));
   app.post('/verify', async (q, r) => {
     if (!toOracle(q)) return r.status(403).json({ isValid: false, invalidReason: 'this facilitator sponsors payments to the oracle only' });
-    r.json(await fac.verify(q.body.paymentPayload, q.body.paymentRequirements));
+    // Verifying only reads the chain, so a dropped node connection (the public testnet node resets
+    // idle ones) is retried. Settling is never retried: it submits a transaction.
+    let result: any;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      result = await fac.verify(q.body.paymentPayload, q.body.paymentRequirements);
+      const reason = String(result?.invalidReason ?? '');
+      if (result?.isValid || !/ECONNRESET|UNAVAILABLE|socket hang up|DEADLINE_EXCEEDED/i.test(reason)) break;
+      await new Promise((res) => setTimeout(res, 400 * attempt));
+    }
+    r.json(result);
   });
   app.post('/settle', async (q, r) => {
     if (!toOracle(q)) return r.status(403).json({ success: false, errorReason: 'this facilitator sponsors payments to the oracle only' });
