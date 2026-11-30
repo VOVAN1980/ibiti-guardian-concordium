@@ -54,8 +54,27 @@ export function loadAccount(role: Role): LoadedAccount {
 
 const expiry = () => TransactionExpiry.futureMinutes(5);
 
+/** The public testnet node drops idle connections; the first call after a pause then fails. */
+function transient(e: unknown): boolean {
+  const code = (e as any)?.code;
+  const text = String((e as any)?.message ?? e);
+  return code === 'UNAVAILABLE' || code === 'DEADLINE_EXCEEDED' || /ECONNRESET|UNAVAILABLE|socket hang up/i.test(text);
+}
+
+/** Retries a READ (or an idempotent wait) on transient node errors. Never used for sending. */
+export async function rpcRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= attempts || !transient(e)) throw e;
+      await new Promise((r) => setTimeout(r, 400 * i));
+    }
+  }
+}
+
 async function nonceOf(address: AccountAddress.Type) {
-  return (await grpc.getNextAccountNonce(address)).nonce;
+  return (await rpcRetry(() => grpc.getNextAccountNonce(address))).nonce;
 }
 
 /** Signs and submits a contract update built by the MCP server; waits for finalization. */
@@ -87,7 +106,7 @@ export async function registerData(bytes: Uint8Array, from: LoadedAccount): Prom
 export const toArrayBuffer = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 
 async function finalize(hash: TransactionHash.Type): Promise<string> {
-  const outcome: any = await grpc.waitForTransactionFinalization(hash);
+  const outcome: any = await rpcRetry(() => grpc.waitForTransactionFinalization(hash));
   const summary = outcome?.summary;
   const hex = TransactionHash.toHexString(hash);
   if (summary?.transactionType === 'failed' || summary?.rejectReason) {
@@ -103,6 +122,6 @@ export async function requestTestCcd(address: string): Promise<number> {
 }
 
 export async function balanceOf(address: AccountAddress.Type): Promise<bigint> {
-  const info: any = await grpc.getAccountInfo(address);
+  const info: any = await rpcRetry(() => grpc.getAccountInfo(address));
   return BigInt(info.accountAmount?.microCcdAmount ?? info.accountAmount?.value ?? 0);
 }

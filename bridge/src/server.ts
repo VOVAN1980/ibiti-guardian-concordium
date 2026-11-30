@@ -52,7 +52,12 @@ app.get('/status', async (_q, r) => {
     network: 'Concordium testnet',
     guardian: { badge: guardianBadge(), verdict: guardianBadge() ? await verifyBadge(guardianBadge()) : null },
     oracle: { badge: oracleBadge(), price: RISK_READING_PRICE },
-    agentWallet: { address: agent.address.address, balanceMicroCcd: (await balanceOf(agent.address)).toString(), url: explorerAccount(agent.address.address) },
+    // A node hiccup must not take the whole status down: the balance is then unknown (null).
+    agentWallet: {
+      address: agent.address.address,
+      balanceMicroCcd: await balanceOf(agent.address).then((b) => b.toString(), () => null),
+      url: explorerAccount(agent.address.address),
+    },
     owner: { address: owner.address.address, proof: proof ? { verified: proof.verified, statements: proof.statements, at: proof.verifiedAt, pinned: proof.onChain ? { recordUrl: proof.onChain.recordUrl, sha256: proof.onChain.sha256, tx: proof.onChain.txUrl } : null } : null },
     audit: { entries: entries().length, intact: verifyChain() === -1, lastAnchor: last ?? null },
   });
@@ -76,11 +81,27 @@ function spentToday(): bigint {
  * Buys one risk reading from the oracle for a wallet request. The app sends its policy decision
  * (mode, PIN state, limits); the bridge re-checks the limits and refuses in Advisor mode.
  */
-app.post('/pay/risk-reading', async (q, r) => {
+/**
+ * Paid calls run one at a time, so two requests at once cannot both fit under the daily limit
+ * (each would otherwise read the same "spent today" before either payment is recorded).
+ */
+let payQueue: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
+  const run = payQueue.then(fn, fn);
+  payQueue = run.catch(() => undefined);
+  return run;
+}
+
+app.post('/pay/risk-reading', (q, r) => oneAtATime(async () => {
   const { request, policy } = q.body ?? {};
   const price = BigInt(RISK_READING_PRICE);
-  const maxPer = BigInt(String(policy?.maxPerPaymentMicroCcd ?? HARD_MAX_PER_PAYMENT));
-  const daily = BigInt(String(policy?.dailyLimitMicroCcd ?? HARD_DAILY_CAP));
+  // A limit that is not a whole microCCD amount counts as zero: nothing fits, nothing is paid.
+  const amount = (v: unknown, fallback: bigint) => {
+    if (v === undefined || v === null) return fallback;
+    return /^\d{1,20}$/.test(String(v)) ? BigInt(String(v)) : 0n;
+  };
+  const maxPer = amount(policy?.maxPerPaymentMicroCcd, HARD_MAX_PER_PAYMENT);
+  const daily = amount(policy?.dailyLimitMicroCcd, HARD_DAILY_CAP);
   // The wallet's AI modes: advisor (only advises), manual (every payment confirmed with the PIN),
   // autonomous (pays by itself within the limits, unless the owner keeps the PIN on).
   const mode = String(policy?.mode ?? '');
@@ -115,7 +136,7 @@ app.post('/pay/risk-reading', async (q, r) => {
     result: { risk: paid.data?.risk, headline: paid.data?.headline },
   });
   r.json({ reading: paid.data, payment: { amountMicroCcd: price.toString(), tx: paid.txHash, url: paid.txUrl } });
-});
+}));
 
 app.get('/audit', (_q, r) => r.json({ entries: entries(), anchors: anchors(), intact: verifyChain() === -1 }));
 app.post('/audit/anchor', async (_q, r) => r.json(await anchor(owner)));
@@ -130,6 +151,12 @@ app.post('/owner/verify', async (q, r) => {
   } catch (e) {
     r.status(400).json({ verified: false, error: (e as Error).message });
   }
+});
+
+// Errors answer as JSON and never with a stack trace (Express's default page shows one outside production).
+app.use((err: unknown, _q: express.Request, r: express.Response, _next: express.NextFunction) => {
+  console.error(err);
+  if (!r.headersSent) r.status(500).json({ error: 'internal error' });
 });
 
 app.listen(BRIDGE_PORT, '127.0.0.1', () => {

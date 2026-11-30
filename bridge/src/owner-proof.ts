@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { AccountAddress, Web3StatementBuilder } from '@concordium/web-sdk';
 import { DATA_DIR } from './config.js';
-import { grpc } from './chain.js';
+import { grpc, rpcRetry } from './chain.js';
 
 const VERIFIER = 'https://web3id-verifier.testnet.concordium.com/v0/verify';
 const PROOF_FILE = path.join(DATA_DIR, 'owner-proof.json');
@@ -39,17 +39,8 @@ export function saveOnChain(onChain: NonNullable<OwnerProof['onChain']>) {
   writeFileSync(PROOF_FILE, JSON.stringify({ ...proof, onChain }, null, 2) + '\n');
 }
 
-/** Retries a node call a few times: the public testnet node sometimes resets a connection. */
-async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
-  let last: unknown;
-  for (let i = 0; i < 3; i++) {
-    try { return await fn(); } catch (e) { last = e; await new Promise((r) => setTimeout(r, 400 * (i + 1))); }
-  }
-  throw last;
-}
-
 async function identityProviderIndices(): Promise<number[]> {
-  return withRetry(async () => {
+  return rpcRetry(async () => {
     const out: number[] = [];
     for await (const ip of grpc.getIdentityProviders() as any) out.push(Number(ip.ipIdentity));
     return out;
@@ -58,13 +49,13 @@ async function identityProviderIndices(): Promise<number[]> {
 
 /** Credential ids of an account, so a proof can be tied to the owner's own account. */
 async function accountCredentialIds(address: string): Promise<string[]> {
-  const info: any = await withRetry(() => grpc.getAccountInfo(AccountAddress.fromBase58(address)));
+  const info: any = await rpcRetry(() => grpc.getAccountInfo(AccountAddress.fromBase58(address)));
   return Object.values(info.accountCredentials ?? {}).map((c: any) => String(c?.value?.contents?.credId ?? '').toLowerCase());
 }
 
 /** Builds a fresh challenge bound to the badge, the owner and the latest block. */
 export async function newRequest(owner: string, badge: string) {
-  const consensus: any = await withRetry(() => grpc.getConsensusStatus());
+  const consensus: any = await rpcRetry(() => grpc.getConsensusStatus());
   const nonce = randomBytes(16).toString('hex');
   const challenge = createHash('sha256')
     .update(`${badge}|${owner}|${consensus.lastFinalizedBlock?.toString?.() ?? ''}|${nonce}`)

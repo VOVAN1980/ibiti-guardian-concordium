@@ -72,14 +72,19 @@ export async function verifyBadge(badge: string): Promise<BadgeVerdict> {
   // The hosted checker reads the chain through its own node; retry its transient RPC failures.
   let r: any = {};
   for (let attempt = 0; attempt < 3; attempt++) {
-    r = await mcp('check_badge', { id: badge });
+    try {
+      r = await mcp('check_badge', { id: badge });
+    } catch (e) {
+      // Not a badge at all, or the registry is unreachable: fail closed, never throw.
+      return failedVerdict(badge, (e as Error).message);
+    }
     const transient = (r.issues ?? []).some((i: any) => /RPC|Bad Gateway|timed out|unavailable/i.test(String(i?.message ?? i)));
     if (!transient) break;
     await new Promise((res) => setTimeout(res, 2000 * (attempt + 1)));
   }
   const c: any = r.checks ?? {};
   const agent: any = await mcp('agent_by_token_address', { token_address: badge }).catch(() => ({}));
-  const issues: string[] = r.issues ?? [];
+  const issues: string[] = (r.issues ?? []).map((i: any) => (typeof i === 'string' ? i : String(i?.message ?? JSON.stringify(i))));
   const checks = {
     trustedRegistry: Boolean(c.on_chain_agent_found && c.contracts_match),
     active: Boolean(c.status_active),
@@ -98,6 +103,15 @@ export async function verifyBadge(badge: string): Promise<BadgeVerdict> {
   };
   if (v.ok) badgeCache.set(badge, { at: Date.now(), v }); // never remember a failure
   return v;
+}
+
+function failedVerdict(badge: string, why: string): BadgeVerdict {
+  return {
+    badge,
+    ok: false,
+    checks: { trustedRegistry: false, active: false, sameUrl: false, sameBytes: false, sameOwner: false },
+    issues: [why.replace(/^check_badge:\s*/, '').slice(0, 300)],
+  };
 }
 
 /** Strips a CAIP-10 prefix ("ccd:<chain>:<addr>") down to the base58 address. */
