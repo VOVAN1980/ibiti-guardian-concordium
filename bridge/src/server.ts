@@ -32,6 +32,17 @@ facilitatorApp(sponsor).listen(FACILITATOR_PORT, '127.0.0.1');
 oracleApp(oracle, `http://127.0.0.1:${FACILITATOR_PORT}`).listen(ORACLE_PORT, '127.0.0.1');
 
 const app = express();
+// Only the wallet app and the bridge's own owner-proof page may call the bridge. A web page in
+// the PC's browser could otherwise send a form POST to 127.0.0.1 and spend from the agent wallet:
+// browsers always send Origin on cross-site POSTs, and a JSON body forces a CORS preflight,
+// which fails because the bridge sends no CORS headers.
+const SELF_ORIGINS = new Set([`http://127.0.0.1:${BRIDGE_PORT}`, `http://localhost:${BRIDGE_PORT}`]);
+app.use((q, r, next) => {
+  const origin = q.get('origin');
+  if (origin && !SELF_ORIGINS.has(origin)) return r.status(403).json({ error: 'cross-origin requests are not allowed' });
+  if (q.method === 'POST' && !q.is('application/json')) return r.status(415).json({ error: 'send JSON' });
+  next();
+});
 app.use(express.json({ limit: '128kb' }));
 
 app.get('/status', async (_q, r) => {
@@ -70,14 +81,20 @@ app.post('/pay/risk-reading', async (q, r) => {
   const price = BigInt(RISK_READING_PRICE);
   const maxPer = BigInt(String(policy?.maxPerPaymentMicroCcd ?? HARD_MAX_PER_PAYMENT));
   const daily = BigInt(String(policy?.dailyLimitMicroCcd ?? HARD_DAILY_CAP));
-  const mode = String(policy?.mode ?? 'guarded');
+  // The wallet's AI modes: advisor (only advises), manual (every payment confirmed with the PIN),
+  // autonomous (pays by itself within the limits, unless the owner keeps the PIN on).
+  const mode = String(policy?.mode ?? '');
   const refuse = (reason: string) => {
     record(guardianBadge(), 'payment_refused', { service: 'risk-reading', reason, priceMicroCcd: price.toString(), mode });
     r.status(403).json({ refused: true, reason });
   };
 
+  if (!['advisor', 'manual', 'autonomous'].includes(mode)) return refuse('no wallet policy was sent');
   if (mode === 'advisor') return refuse('Advisor mode: the agent may suggest, not pay');
   if (mode === 'manual' && !policy?.pinConfirmed) return refuse('Manual mode: the owner has not confirmed with the PIN');
+  if (mode === 'autonomous' && policy?.pinRequired && !policy?.pinConfirmed) {
+    return refuse('the owner asked to confirm every AI payment with the PIN');
+  }
   if (price > maxPer || price > HARD_MAX_PER_PAYMENT) return refuse('price is above the per-payment limit');
   if (spentToday() + price > daily || spentToday() + price > HARD_DAILY_CAP) return refuse('daily limit reached');
 
