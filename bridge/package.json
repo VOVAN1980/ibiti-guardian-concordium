@@ -1,0 +1,33 @@
+{
+  "name": "guardian-concordium-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Connects the IBITI Guardian wallet agent to Concordium: Agent Registry (CIS-8004), owner proof, x402 agent payments and an anchored audit log.",
+  "type": "module",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "status": "tsx scripts/status.ts",
+    "typecheck": "tsc --noEmit",
+    "start": "tsx src/server.ts",
+    "register": "tsx scripts/register-agents.ts",
+    "anchor": "tsx scripts/anchor.ts"
+  },
+  "dependencies": {
+    "@concordium/web-sdk": "12.1.0",
+    "@grpc/grpc-js": "1.14.7",
+    "@x402/concordium": "2.32.0",
+    "@x402/core": "2.32.0",
+    "@x402/express": "2.32.0",
+    "@x402/fetch": "2.32.0",
+    "express": "5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "22.20.7",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  }
+}

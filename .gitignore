@@ -1,0 +1,7 @@
+# Keys never leave this PC
+concordium-keys/*.export
+*.export
+# Local state of the bridge
+bridge/node_modules/
+bridge/data/
+.env
