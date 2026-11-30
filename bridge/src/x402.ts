@@ -28,9 +28,20 @@ const [grpcHost, grpcPort] = parseGrpcUrl(getConcordiumGrpcUrl(NET));
 /** Price of one risk reading, in microCCD (1 CCD = 1,000,000). */
 export const RISK_READING_PRICE = '1000000';
 
+/**
+ * The facilitator and the oracle serve local programs only: a request a browser sends (it carries
+ * Origin) or one addressed to another host name (DNS rebinding) is refused.
+ */
+export function localOnly(req: Request, res: Response, next: NextFunction) {
+  if (req.get('origin')) return res.status(403).json({ error: 'cross-origin requests are not allowed' });
+  if (!['127.0.0.1', 'localhost'].includes(req.hostname)) return res.status(403).json({ error: 'unexpected host' });
+  next();
+}
+
 // ---------------------------------------------------------------- facilitator
 
-export function facilitatorApp(sponsor: LoadedAccount) {
+/** Sponsors the fees of payments to [payTo] only, never of anything else a local program asks for. */
+export function facilitatorApp(sponsor: LoadedAccount, payTo: string) {
   const fac = new x402Facilitator();
   fac.register(
     NET,
@@ -43,10 +54,19 @@ export function facilitatorApp(sponsor: LoadedAccount) {
     }) as any,
   );
   const app = express();
+  app.use(localOnly);
   app.use(express.json({ limit: '256kb' }));
+  const toOracle = (q: Request) => bare(String(q.body?.paymentRequirements?.payTo ?? '')) === bare(payTo);
   app.get('/supported', (_q, r) => r.json(fac.getSupported()));
-  app.post('/verify', async (q, r) => r.json(await fac.verify(q.body.paymentPayload, q.body.paymentRequirements)));
-  app.post('/settle', async (q, r) => r.json(await fac.settle(q.body.paymentPayload, q.body.paymentRequirements)));
+  app.post('/verify', async (q, r) => {
+    if (!toOracle(q)) return r.status(403).json({ isValid: false, invalidReason: 'this facilitator sponsors payments to the oracle only' });
+    r.json(await fac.verify(q.body.paymentPayload, q.body.paymentRequirements));
+  });
+  app.post('/settle', async (q, r) => {
+    if (!toOracle(q)) return r.status(403).json({ success: false, errorReason: 'this facilitator sponsors payments to the oracle only' });
+    r.json(await fac.settle(q.body.paymentPayload, q.body.paymentRequirements));
+  });
+  app.use(jsonErrors);
   return app;
 }
 
@@ -67,8 +87,9 @@ const badgeCache = new Map<string, { at: number; v: BadgeVerdict }>();
 
 /** Asks the registry (via the hosted MCP server) whether a badge is valid and active. */
 export async function verifyBadge(badge: string): Promise<BadgeVerdict> {
+  if (!/^[A-Za-z0-9]{1,64}$/.test(badge)) return failedVerdict(badge.slice(0, 64), 'not a badge id');
   const hit = badgeCache.get(badge);
-  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.v;
+  if (hit && Date.now() - hit.at < 2 * 60_000) return hit.v;
   // The hosted checker reads the chain through its own node; retry its transient RPC failures.
   let r: any = {};
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -85,6 +106,9 @@ export async function verifyBadge(badge: string): Promise<BadgeVerdict> {
   const c: any = r.checks ?? {};
   const agent: any = await mcp('agent_by_token_address', { token_address: badge }).catch(() => ({}));
   const issues: string[] = (r.issues ?? []).map((i: any) => (typeof i === 'string' ? i : String(i?.message ?? JSON.stringify(i))));
+  const agentWallet: string | undefined = agent.agent_wallet ?? agent.agentWallet ?? agent.metadata?.agentWallet;
+  // Without the badge's wallet we cannot tell who may pay for it: not verified (fail closed).
+  if (!agentWallet) issues.push('the agent wallet of this badge could not be read');
   const checks = {
     trustedRegistry: Boolean(c.on_chain_agent_found && c.contracts_match),
     active: Boolean(c.status_active),
@@ -97,12 +121,18 @@ export async function verifyBadge(badge: string): Promise<BadgeVerdict> {
     ok: r.badge_valid === true && issues.length === 0 && Object.values(checks).every(Boolean),
     checks,
     owner: r.on_chain?.owner_account ?? agent.owner_account,
-    agentWallet: agent.agent_wallet ?? agent.agentWallet ?? agent.metadata?.agentWallet,
+    agentWallet,
     name: agent.name,
     issues,
   };
   if (v.ok) badgeCache.set(badge, { at: Date.now(), v }); // never remember a failure
   return v;
+}
+
+/** Errors answer as JSON, never as Express's HTML page with a stack trace. */
+export function jsonErrors(err: unknown, _q: Request, r: Response, _next: NextFunction) {
+  console.error(err);
+  if (!r.headersSent) r.status(500).json({ error: 'internal error' });
 }
 
 function failedVerdict(badge: string, why: string): BadgeVerdict {
@@ -124,7 +154,14 @@ export function oracleApp(oracle: LoadedAccount, facilitatorUrl: string) {
   rs.register(NET, new ServerScheme() as any);
 
   const app = express();
+  // Exact paths only: "/Risk-Reading" or "/risk-reading/" must not slip past the badge gate.
+  app.set('case sensitive routing', true);
+  app.set('strict routing', true);
+  app.use(localOnly);
   app.use(express.json({ limit: '64kb' }));
+
+  /** Payments in flight or already served (payer:nonce): one payment buys one reading. */
+  const used = new Set<string>();
 
   // Serve only agents that carry a valid Concordium badge, and only when the payer is that badge's wallet.
   const badgeGate = async (req: Request, res: Response, next: NextFunction) => {
@@ -140,9 +177,16 @@ export function oracleApp(oracle: LoadedAccount, facilitatorUrl: string) {
         const st = payload?.payload?.signedTransaction;
         const tx = typeof st === 'string' ? JSON.parse(st) : st;
         const payer = bare(String(tx?.header?.sender ?? payload?.payload?.sender ?? ''));
-        if (v.agentWallet && payer !== bare(v.agentWallet)) {
+        if (!v.agentWallet || payer !== bare(v.agentWallet)) {
           return res.status(403).json({ error: 'payer is not the wallet of the presented badge' });
         }
+        const key = `${payer}:${String(tx?.header?.nonce ?? sig)}`;
+        if (used.has(key)) return res.status(409).json({ error: 'this payment was already used' });
+        used.add(key);
+        // A payment that did not buy a reading may be retried; a served one never again.
+        res.on('finish', () => {
+          if (res.statusCode !== 200) used.delete(key);
+        });
       }
       res.locals.buyer = v;
       next();
@@ -154,7 +198,7 @@ export function oracleApp(oracle: LoadedAccount, facilitatorUrl: string) {
   // Order matters: the badge gate runs first (no payment is taken from an agent we will not serve),
   // then x402 demands and settles the payment, then the handler. Both are mounted at the app root
   // so the payment middleware sees the full path it is configured for.
-  app.use((req, res, next) => (req.path === '/risk-reading' ? badgeGate(req, res, next) : next()));
+  app.use(badgeGate);
   app.use(
     paymentMiddleware(
       {
@@ -178,6 +222,7 @@ export function oracleApp(oracle: LoadedAccount, facilitatorUrl: string) {
       buyer: res.locals.buyer?.badge,
     });
   });
+  app.use(jsonErrors);
   return app;
 }
 
@@ -198,6 +243,7 @@ export async function payAndCall(
   url: string,
   body: unknown,
   maxMicroCcd: string,
+  payTo: string,
 ): Promise<PaidCall> {
   const client = new x402Client().setSpendControls({
     maxAmountPerPayment: false,
@@ -207,6 +253,12 @@ export async function payAndCall(
     accountAddress: AccountAddress.fromBase58(agent.address.address),
     signer: buildBasicAccountSigner(agent.signKeyHex),
   }) as any);
+  // Pay only the wallet of the badge we verified, whatever the server asks for.
+  client.onBeforePaymentCreation(async (ctx: any) =>
+    bare(String(ctx?.selectedRequirements?.payTo ?? '')) === bare(payTo)
+      ? undefined
+      : { abort: true, reason: 'the service asked to be paid to a wallet other than its badge wallet' },
+  );
   const pay = wrapFetchWithPayment(fetch, client as any);
   const res = await pay(url, {
     method: 'POST',

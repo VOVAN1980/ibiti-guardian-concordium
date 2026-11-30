@@ -26,7 +26,25 @@ export interface OwnerProof {
   onChain?: { key: string; value: string; sha256: string; recordUrl: string; tx: string; txUrl: string };
 }
 
-const pending = new Map<string, { owner: string; badge: string; at: number }>();
+/** Open challenges and the exact statements each one asked for (single use, 10 minutes). */
+const pending = new Map<string, { owner: string; badge: string; at: number; atomic: string }>();
+const CHALLENGE_TTL = 10 * 60_000;
+
+/** The atomic statements of one credential, in a canonical form for comparison. */
+function canonical(statement: unknown): string {
+  const list = Array.isArray(statement) ? statement : [];
+  return JSON.stringify(
+    list
+      .map((s: any) => ({
+        type: String(s?.type ?? ''),
+        attributeTag: String(s?.attributeTag ?? ''),
+        lower: s?.lower === undefined ? null : String(s.lower),
+        upper: s?.upper === undefined ? null : String(s.upper),
+        set: Array.isArray(s?.set) ? s.set.map(String).sort() : null,
+      }))
+      .sort((a, b) => `${a.type}|${a.attributeTag}`.localeCompare(`${b.type}|${b.attributeTag}`)),
+  );
+}
 
 export function currentProof(): OwnerProof | null {
   return existsSync(PROOF_FILE) ? JSON.parse(readFileSync(PROOF_FILE, 'utf8')) : null;
@@ -60,35 +78,41 @@ export async function newRequest(owner: string, badge: string) {
   const challenge = createHash('sha256')
     .update(`${badge}|${owner}|${consensus.lastFinalizedBlock?.toString?.() ?? ''}|${nonce}`)
     .digest('hex');
-  pending.set(challenge, { owner, badge, at: Date.now() });
   const ips = await identityProviderIndices();
-  const statements = new Web3StatementBuilder()
+  const built = new Web3StatementBuilder()
     .addForIdentityCredentials(ips, (b: any) => b.addMinimumAge(18).addNonMembership('nationality', SANCTIONED))
     .getStatements();
-  return { challenge, statements: JSON.parse(JSON.stringify(statements, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))) };
+  const statements = JSON.parse(JSON.stringify(built, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)));
+  const now = Date.now();
+  for (const [k, v] of pending) if (now - v.at > CHALLENGE_TTL) pending.delete(k);
+  if (pending.size >= 50) pending.delete(pending.keys().next().value as string);
+  pending.set(challenge, { owner, badge, at: now, atomic: canonical(statements?.[0]?.statement) });
+  return { challenge, statements };
 }
 
 /** Sends the wallet's presentation to Concordium's verifier and records the outcome. */
 export async function verifyPresentation(challenge: string, presentation: unknown): Promise<OwnerProof> {
   const req = pending.get(challenge);
-  if (!req || Date.now() - req.at > 10 * 60_000) throw new Error('unknown or expired challenge');
+  if (!req || Date.now() - req.at > CHALLENGE_TTL) throw new Error('unknown or expired challenge');
   pending.delete(challenge);
   const body = typeof presentation === 'string' ? presentation : JSON.stringify(presentation);
   const res = await fetch(VERIFIER, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
   const detail = await res.json().catch(() => ({}));
-  const parsed = typeof presentation === 'string' ? JSON.parse(presentation) : (presentation as any);
-  const proofChallenge = parsed?.presentationContext ?? parsed?.challenge;
-  const credentialId: string | undefined = parsed?.verifiableCredential?.[0]?.credentialSubject?.id;
-  // The verifier must confirm our exact challenge, and the credential must be one of the
-  // owner account's own credentials (did:ccd:<net>:cred:<credId>), not someone else's.
+  // Everything below comes from the verifier's answer, not from what the browser sent:
+  // - our exact challenge;
+  // - exactly one credential, proving exactly the statements we asked for (18+, not sanctioned);
+  // - that credential is one of the owner account's own credentials (did:ccd:<net>:cred:<credId>).
   const verifiedChallenge = (detail as any)?.challenge;
+  const proven: any[] = Array.isArray((detail as any)?.credentialStatements) ? (detail as any).credentialStatements : [];
+  const sameStatements = proven.length === 1 && canonical(proven[0]?.statement) === req.atomic;
+  const credentialId: string | undefined = proven[0]?.id ? String(proven[0].id) : undefined;
   const credId = credentialId?.split(':').pop()?.toLowerCase() ?? '';
   const ownCreds = res.ok ? await accountCredentialIds(req.owner).catch(() => [] as string[]) : [];
   const proof: OwnerProof = {
     verified:
       res.ok &&
       verifiedChallenge === challenge &&
-      (!proofChallenge || proofChallenge === challenge) &&
+      sameStatements &&
       credId.length > 0 &&
       ownCreds.includes(credId),
     owner: req.owner,
@@ -99,8 +123,11 @@ export async function verifyPresentation(challenge: string, presentation: unknow
     verifiedAt: new Date().toISOString(),
     detail,
   };
-  mkdirSync(DATA_DIR, { recursive: true });
-  writeFileSync(PROOF_FILE, JSON.stringify(proof, null, 2) + '\n');
+  // A failed attempt never replaces a verified proof.
+  if (proof.verified) {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(PROOF_FILE, JSON.stringify(proof, null, 2) + '\n');
+  }
   return proof;
 }
 
@@ -120,7 +147,7 @@ document.getElementById('go').onclick = async () => {
     const provider = window.concordium;
     if (!provider) return out('Concordium Wallet for Web is not installed in this browser.');
     await provider.connect();
-    const req = await (await fetch('/owner/request')).json();
+    const req = await (await fetch('/owner/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
     out('Waiting for your approval in the wallet...');
     const presentation = await provider.requestVerifiablePresentation(req.challenge, req.statements);
     const res = await fetch('/owner/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' },

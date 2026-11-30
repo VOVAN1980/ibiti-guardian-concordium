@@ -45,13 +45,22 @@ export function record(agent: string, type: string, details: Record<string, unkn
   return entry;
 }
 
-/** Recomputes the chain; returns the first broken sequence number, or -1 if intact. */
+/**
+ * Recomputes the chain; returns the first broken sequence number, or -1 if intact.
+ * Intact also means: entries are numbered 0, 1, 2, ... without gaps, and every anchor we put on
+ * chain still matches the entry it anchored (a rewritten or cut history no longer verifies).
+ */
 export function verifyChain(): number {
+  const all = entries();
   let prev = GENESIS;
-  for (const e of entries()) {
+  for (let i = 0; i < all.length; i++) {
+    const e = all[i];
     const { hash, ...body } = e;
-    if (e.prev !== prev || sha256Hex(prev + JSON.stringify(body)) !== hash) return e.seq;
+    if (e.seq !== i || e.prev !== prev || sha256Hex(prev + JSON.stringify(body)) !== hash) return i;
     prev = hash;
+  }
+  for (const a of anchors()) {
+    if (all[a.seq]?.hash !== a.head) return a.seq;
   }
   return -1;
 }
