@@ -225,8 +225,9 @@ app.post('/audit/anchor', async (_q, r) => {
   // Never certify a log that does not verify; and at most one anchor transaction every 30 s.
   if (verifyChain() !== -1) return r.status(409).json({ error: 'the audit log does not verify; not anchoring' });
   if (Date.now() - lastAnchorAt < 30_000) return r.json(anchors().at(-1) ?? null);
-  lastAnchorAt = Date.now();
-  r.json(await anchor(owner));
+  const a = await anchor(owner);
+  lastAnchorAt = Date.now(); // only after a successful anchor: a failed one may be retried at once
+  r.json(a);
 });
 
 app.get('/owner/prove', (_q, r) => r.type('html').send(PROVE_PAGE));
