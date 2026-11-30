@@ -1,0 +1,82 @@
+{
+  "name": "IBITI Guardian Agent",
+  "description": "The AI assistant of the IBITI Guardian wallet. It prepares wallet actions and pays other agents only inside the owner's policy: per-payment and daily limits, allowed actions, PIN and the chosen mode (Advisor, Manual, Autonomous). Before it pays another agent it checks that agent's Concordium badge; every step is written to an audit log whose hash is anchored on Concordium.",
+  "url": "https://vovan1980.github.io/ibiti-guardian-concordium/agents/guardian-agent.json",
+  "version": "1.0.0",
+  "defaultInputModes": [
+    "text/markdown",
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "text/markdown",
+    "application/json"
+  ],
+  "authentication": {
+    "schemes": []
+  },
+  "skills": [
+    {
+      "id": "policy-bounded-payments",
+      "name": "Policy-bounded agent payments",
+      "description": "Pays other agents over x402 only within the owner's limits and mode.",
+      "tags": [
+        "x402",
+        "payments",
+        "policy"
+      ]
+    },
+    {
+      "id": "counterparty-badge-check",
+      "name": "Counterparty badge check",
+      "description": "Checks a Concordium badge (registry, status, card hash, owner) before dealing with an agent.",
+      "tags": [
+        "trust",
+        "cis-8004"
+      ]
+    },
+    {
+      "id": "wallet-assistant",
+      "name": "Wallet assistant",
+      "description": "Explains and prepares wallet actions by voice or text; the owner confirms.",
+      "tags": [
+        "wallet",
+        "voice",
+        "assistant"
+      ]
+    }
+  ],
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "extensions": [
+      {
+        "uri": "https://docs.concordium.com/a2a-extensions/concordium-badge/v1",
+        "description": "Verified by Concordium badge — on-chain agent identity in a CIS-8004 registry",
+        "required": false,
+        "params": {
+          "tokenAddress": null,
+          "owner": {
+            "account": "ccd:4221332d34e1694168c2a0c0b3fd0f27:4n9fxhXWVdpkb8Z5YbASnoLSuyN4fgJxrHz3gui5kZP9vd71i1"
+          },
+          "agentWallet": "ccd:4221332d34e1694168c2a0c0b3fd0f27:3ge8aTavLmgrzsnpszX92mEGx8ycwkaGSjuondrJM26Pu8acWp",
+          "contracts": {
+            "cis8004": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0",
+            "cis8": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12801.0"
+          },
+          "verify": "Resolve tokenAddress via CIS-8004 agent_of; confirm owner + status=Active + card SHA-256 == metadata_hash.",
+          "verification": {
+            "service": "Concordium Agent Registry",
+            "verifyUrl": "https://agent-registry-mcp.concordium.com/v1/badge-check/4n9fxhXWVdpkb8Z5YbASnoLSuyN4fgJxrHz3gui5kZP9vd71i1",
+            "mcp": "https://agent-registry-mcp.concordium.com/mcp",
+            "docs": "https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html"
+          }
+        }
+      }
+    ]
+  },
+  "provider": {
+    "organization": "IBITI Labs",
+    "url": "https://vovan1980.github.io/IBITILabs/"
+  },
+  "documentationUrl": "https://github.com/VOVAN1980/ibiti-guardian"
+}
