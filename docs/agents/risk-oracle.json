@@ -1,0 +1,63 @@
+{
+  "name": "IBITI Risk Oracle",
+  "description": "Sells plain-language risk readings of wallet requests (approvals, permits, transfers) to other agents over x402. Serves only agents that carry a valid Concordium badge.",
+  "url": "https://vovan1980.github.io/ibiti-guardian-concordium/agents/risk-oracle.json",
+  "version": "1.0.0",
+  "defaultInputModes": [
+    "text/markdown",
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "text/markdown",
+    "application/json"
+  ],
+  "authentication": {
+    "schemes": []
+  },
+  "skills": [
+    {
+      "id": "tx-risk-reading",
+      "name": "Transaction risk reading",
+      "description": "Decodes a wallet request and returns its risk with reasons. Paid per call over x402.",
+      "tags": [
+        "risk",
+        "x402",
+        "security"
+      ]
+    }
+  ],
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "extensions": [
+      {
+        "uri": "https://docs.concordium.com/a2a-extensions/concordium-badge/v1",
+        "description": "Verified by Concordium badge — on-chain agent identity in a CIS-8004 registry",
+        "required": false,
+        "params": {
+          "tokenAddress": null,
+          "owner": {
+            "account": "ccd:4221332d34e1694168c2a0c0b3fd0f27:37ugqB4prHXGtRY5YGJYd89nk8b8i5mAtLBmJcwv1qVJCgiDJJ"
+          },
+          "agentWallet": "ccd:4221332d34e1694168c2a0c0b3fd0f27:37ugqB4prHXGtRY5YGJYd89nk8b8i5mAtLBmJcwv1qVJCgiDJJ",
+          "contracts": {
+            "cis8004": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0",
+            "cis8": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12801.0"
+          },
+          "verify": "Resolve tokenAddress via CIS-8004 agent_of; confirm owner + status=Active + card SHA-256 == metadata_hash.",
+          "verification": {
+            "service": "Concordium Agent Registry",
+            "verifyUrl": "https://agent-registry-mcp.concordium.com/v1/badge-check/37ugqB4prHXGtRY5YGJYd89nk8b8i5mAtLBmJcwv1qVJCgiDJJ",
+            "mcp": "https://agent-registry-mcp.concordium.com/mcp",
+            "docs": "https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html"
+          }
+        }
+      }
+    ]
+  },
+  "provider": {
+    "organization": "IBITI Labs",
+    "url": "https://vovan1980.github.io/IBITILabs/"
+  },
+  "documentationUrl": "https://github.com/VOVAN1980/ibiti-guardian"
+}
