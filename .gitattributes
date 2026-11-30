@@ -1,0 +1,2 @@
+# Agent Cards are pinned on chain by SHA-256: never convert their line endings
+docs/agents/*.json -text

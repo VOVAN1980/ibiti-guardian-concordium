@@ -69,27 +69,34 @@ const badgeCache = new Map<string, { at: number; v: BadgeVerdict }>();
 export async function verifyBadge(badge: string): Promise<BadgeVerdict> {
   const hit = badgeCache.get(badge);
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit.v;
-  const res: any = await mcp('check_badge', { id: badge });
-  const r = res.result ?? res.verdict ?? res;
+  // The hosted checker reads the chain through its own node; retry its transient RPC failures.
+  let r: any = {};
+  for (let attempt = 0; attempt < 3; attempt++) {
+    r = await mcp('check_badge', { id: badge });
+    const transient = (r.issues ?? []).some((i: any) => /RPC|Bad Gateway|timed out|unavailable/i.test(String(i?.message ?? i)));
+    if (!transient) break;
+    await new Promise((res) => setTimeout(res, 2000 * (attempt + 1)));
+  }
+  const c: any = r.checks ?? {};
   const agent: any = await mcp('agent_by_token_address', { token_address: badge }).catch(() => ({}));
   const issues: string[] = r.issues ?? [];
   const checks = {
-    trustedRegistry: r.registry_trusted ?? r.trusted_registry ?? r.badge_valid ?? false,
-    active: (agent.status ?? agent.agent?.status ?? 'Active') === 'Active' && (r.active ?? true),
-    sameUrl: r.uri_match ?? r.same_url ?? r.verification_present ?? false,
-    sameBytes: r.hash_match ?? r.card_hash_match ?? r.extension_conformant ?? false,
-    sameOwner: r.owner_match ?? r.same_owner ?? r.badge_valid ?? false,
+    trustedRegistry: Boolean(c.on_chain_agent_found && c.contracts_match),
+    active: Boolean(c.status_active),
+    sameUrl: Boolean(c.has_agent_uri && c.card_fetched && c.verify_url_matches),
+    sameBytes: Boolean(c.hash_matches_on_chain),
+    sameOwner: Boolean(c.owner_matches),
   };
   const v: BadgeVerdict = {
     badge,
-    ok: Boolean(r.badge_valid ?? r.valid) && issues.length === 0 && Object.values(checks).every(Boolean),
+    ok: r.badge_valid === true && issues.length === 0 && Object.values(checks).every(Boolean),
     checks,
-    owner: agent.owner_account ?? agent.agent?.owner_account,
-    agentWallet: agent.agent_wallet ?? agent.agentWallet ?? agent.agent?.agent_wallet,
+    owner: r.on_chain?.owner_account ?? agent.owner_account,
+    agentWallet: agent.agent_wallet ?? agent.agentWallet ?? agent.metadata?.agentWallet,
     name: agent.name,
     issues,
   };
-  badgeCache.set(badge, { at: Date.now(), v });
+  if (v.ok) badgeCache.set(badge, { at: Date.now(), v }); // never remember a failure
   return v;
 }
 
@@ -114,8 +121,11 @@ export function oracleApp(oracle: LoadedAccount, facilitatorUrl: string) {
       if (!v.ok) return res.status(403).json({ error: 'badge not valid', verdict: v });
       const sig = req.header('payment-signature') ?? req.header('x-payment');
       if (sig) {
+        // The payer is the sender of the sponsored transaction inside the x402 payload.
         const payload = JSON.parse(Buffer.from(sig, 'base64').toString('utf8'));
-        const payer = bare(payload?.payload?.sender);
+        const st = payload?.payload?.signedTransaction;
+        const tx = typeof st === 'string' ? JSON.parse(st) : st;
+        const payer = bare(String(tx?.header?.sender ?? payload?.payload?.sender ?? ''));
         if (v.agentWallet && payer !== bare(v.agentWallet)) {
           return res.status(403).json({ error: 'payer is not the wallet of the presented badge' });
         }
@@ -127,9 +137,11 @@ export function oracleApp(oracle: LoadedAccount, facilitatorUrl: string) {
     }
   };
 
+  // Order matters: the badge gate runs first (no payment is taken from an agent we will not serve),
+  // then x402 demands and settles the payment, then the handler. Both are mounted at the app root
+  // so the payment middleware sees the full path it is configured for.
+  app.use((req, res, next) => (req.path === '/risk-reading' ? badgeGate(req, res, next) : next()));
   app.use(
-    '/risk-reading',
-    badgeGate,
     paymentMiddleware(
       {
         'POST /risk-reading': {

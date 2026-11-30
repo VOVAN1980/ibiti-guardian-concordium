@@ -88,6 +88,8 @@ app.post('/pay/risk-reading', async (q, r) => {
   record(guardianBadge(), 'policy_decision', { service: 'risk-reading', allowed: true, mode, priceMicroCcd: price.toString() });
   const paid = await payAndCall(agent, guardianBadge(), `http://127.0.0.1:${ORACLE_PORT}/risk-reading`, { request }, price.toString());
   if (paid.status !== 200) return refuse(`the oracle answered ${paid.status}: ${JSON.stringify(paid.data).slice(0, 200)}`);
+  // Fail closed: a payment counts only with an on-chain settlement to point at.
+  if (!paid.txHash) return refuse('the oracle answered without a settlement proof');
   record(guardianBadge(), 'payment', {
     service: 'risk-reading',
     counterparty: oracleBadge(),
