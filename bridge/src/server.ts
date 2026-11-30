@@ -42,7 +42,7 @@ app.get('/status', async (_q, r) => {
     guardian: { badge: guardianBadge(), verdict: guardianBadge() ? await verifyBadge(guardianBadge()) : null },
     oracle: { badge: oracleBadge(), price: RISK_READING_PRICE },
     agentWallet: { address: agent.address.address, balanceMicroCcd: (await balanceOf(agent.address)).toString(), url: explorerAccount(agent.address.address) },
-    owner: { address: owner.address.address, proof: proof ? { verified: proof.verified, statements: proof.statements, at: proof.verifiedAt } : null },
+    owner: { address: owner.address.address, proof: proof ? { verified: proof.verified, statements: proof.statements, at: proof.verifiedAt, pinned: proof.onChain ? { recordUrl: proof.onChain.recordUrl, sha256: proof.onChain.sha256, tx: proof.onChain.txUrl } : null } : null },
     audit: { entries: entries().length, intact: verifyChain() === -1, lastAnchor: last ?? null },
   });
 });

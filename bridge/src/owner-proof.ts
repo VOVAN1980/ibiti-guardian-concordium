@@ -4,7 +4,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { Web3StatementBuilder } from '@concordium/web-sdk';
+import { AccountAddress, Web3StatementBuilder } from '@concordium/web-sdk';
 import { DATA_DIR } from './config.js';
 import { grpc } from './chain.js';
 
@@ -22,6 +22,8 @@ export interface OwnerProof {
   credentialId?: string;
   verifiedAt?: string;
   detail?: unknown;
+  /** Where the proof is pinned in the agent registry (metadata key on the Guardian token). */
+  onChain?: { key: string; value: string; sha256: string; recordUrl: string; tx: string; txUrl: string };
 }
 
 const pending = new Map<string, { owner: string; badge: string; at: number }>();
@@ -30,15 +32,39 @@ export function currentProof(): OwnerProof | null {
   return existsSync(PROOF_FILE) ? JSON.parse(readFileSync(PROOF_FILE, 'utf8')) : null;
 }
 
+/** Remembers the on-chain pin of the current proof. */
+export function saveOnChain(onChain: NonNullable<OwnerProof['onChain']>) {
+  const proof = currentProof();
+  if (!proof) throw new Error('no owner proof to pin');
+  writeFileSync(PROOF_FILE, JSON.stringify({ ...proof, onChain }, null, 2) + '\n');
+}
+
+/** Retries a node call a few times: the public testnet node sometimes resets a connection. */
+async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
+  let last: unknown;
+  for (let i = 0; i < 3; i++) {
+    try { return await fn(); } catch (e) { last = e; await new Promise((r) => setTimeout(r, 400 * (i + 1))); }
+  }
+  throw last;
+}
+
 async function identityProviderIndices(): Promise<number[]> {
-  const out: number[] = [];
-  for await (const ip of grpc.getIdentityProviders() as any) out.push(Number(ip.ipIdentity));
-  return out;
+  return withRetry(async () => {
+    const out: number[] = [];
+    for await (const ip of grpc.getIdentityProviders() as any) out.push(Number(ip.ipIdentity));
+    return out;
+  });
+}
+
+/** Credential ids of an account, so a proof can be tied to the owner's own account. */
+async function accountCredentialIds(address: string): Promise<string[]> {
+  const info: any = await withRetry(() => grpc.getAccountInfo(AccountAddress.fromBase58(address)));
+  return Object.values(info.accountCredentials ?? {}).map((c: any) => String(c?.value?.contents?.credId ?? '').toLowerCase());
 }
 
 /** Builds a fresh challenge bound to the badge, the owner and the latest block. */
 export async function newRequest(owner: string, badge: string) {
-  const consensus: any = await grpc.getConsensusStatus();
+  const consensus: any = await withRetry(() => grpc.getConsensusStatus());
   const nonce = randomBytes(16).toString('hex');
   const challenge = createHash('sha256')
     .update(`${badge}|${owner}|${consensus.lastFinalizedBlock?.toString?.() ?? ''}|${nonce}`)
@@ -62,8 +88,18 @@ export async function verifyPresentation(challenge: string, presentation: unknow
   const parsed = typeof presentation === 'string' ? JSON.parse(presentation) : (presentation as any);
   const proofChallenge = parsed?.presentationContext ?? parsed?.challenge;
   const credentialId: string | undefined = parsed?.verifiableCredential?.[0]?.credentialSubject?.id;
+  // The verifier must confirm our exact challenge, and the credential must be one of the
+  // owner account's own credentials (did:ccd:<net>:cred:<credId>), not someone else's.
+  const verifiedChallenge = (detail as any)?.challenge;
+  const credId = credentialId?.split(':').pop()?.toLowerCase() ?? '';
+  const ownCreds = res.ok ? await accountCredentialIds(req.owner).catch(() => [] as string[]) : [];
   const proof: OwnerProof = {
-    verified: res.ok && (!proofChallenge || proofChallenge === challenge),
+    verified:
+      res.ok &&
+      verifiedChallenge === challenge &&
+      (!proofChallenge || proofChallenge === challenge) &&
+      credId.length > 0 &&
+      ownCreds.includes(credId),
     owner: req.owner,
     badge: req.badge,
     statements: ['age >= 18', 'nationality not in a sanctions list'],
