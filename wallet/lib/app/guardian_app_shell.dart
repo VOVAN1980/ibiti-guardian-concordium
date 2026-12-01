@@ -306,6 +306,11 @@ class _GuardianAppShellState extends State<GuardianAppShell>
     // End voice session when app goes to background.
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
+      // A turn still recording (the floating mic bubble works on every
+      // screen) must not keep the microphone open in the background.
+      if (_voice.state == VoiceTurnState.recording) {
+        _voice.cancel();
+      }
       if (_voice.isSessionActive) {
         _voice.endSession();
         AssistantSessionContext.instance.resetSession();

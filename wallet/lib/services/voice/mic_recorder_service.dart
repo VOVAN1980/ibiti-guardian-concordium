@@ -14,14 +14,33 @@ import 'package:record/record.dart';
 ///
 /// [amplitude] streams 0.0–1.0 normalised level for waveform visualisation.
 class MicRecorderService {
+  MicRecorderService({
+    @visibleForTesting AudioRecorder? recorder,
+    @visibleForTesting Future<String> Function()? tempDirPath,
+    @visibleForTesting Duration minRecording = const Duration(milliseconds: 300),
+  })  : _recorder = recorder ?? AudioRecorder(),
+        _tempDirPath = tempDirPath ??
+            (() async => (await getTemporaryDirectory()).path),
+        _minRecording = minRecording;
+
   static const _log = GuardianLogger('MicRecorder');
 
-  final AudioRecorder _recorder = AudioRecorder();
+  final AudioRecorder _recorder;
+  final Future<String> Function() _tempDirPath;
+  final Duration _minRecording;
+
+  /// How long the mic has been open in this recording.
+  final Stopwatch _openFor = Stopwatch();
   final StreamController<double> _ampController =
       StreamController<double>.broadcast();
   Timer? _ampTimer;
   String? _tempPath;
   bool _isRecording = false;
+
+  /// Set while [start] is still opening the microphone. A quick tap can
+  /// release the button before the mic is open: [stop] and [cancel] wait for
+  /// this, so the mic they close is never left running afterwards.
+  Future<void>? _starting;
 
   Stream<double> get amplitude => _ampController.stream;
   bool get isRecording => _isRecording;
@@ -31,36 +50,56 @@ class MicRecorderService {
 
   /// Start recording. Throws [Exception] if permission denied.
   Future<void> start() async {
-    if (_isRecording) return;
-    if (!await _recorder.hasPermission()) {
-      throw Exception('Microphone permission denied');
+    if (_isRecording || _starting != null) return;
+    final opened = Completer<void>();
+    _starting = opened.future;
+    try {
+      if (!await _recorder.hasPermission()) {
+        throw Exception('Microphone permission denied');
+      }
+
+      // Write to a temp file — only approach that works reliably on iOS/Android.
+      _tempPath = '${await _tempDirPath()}/guardian_voice_turn.m4a';
+
+      await _recorder.start(
+        const RecordConfig(
+          encoder: AudioEncoder.aacLc,
+          bitRate: 64000,
+          sampleRate: 16000, // 16 kHz — Whisper's native rate
+          numChannels: 1, // mono
+        ),
+        path: _tempPath!,
+      );
+
+      _isRecording = true;
+      _openFor
+        ..reset()
+        ..start();
+      _startAmplitudePolling();
+      _log.d('Recording started');
+    } finally {
+      _starting = null;
+      opened.complete();
     }
+  }
 
-    // Write to a temp file — only approach that works reliably on iOS/Android.
-    final dir = await getTemporaryDirectory();
-    _tempPath = '${dir.path}/guardian_voice_turn.m4a';
-
-    await _recorder.start(
-      const RecordConfig(
-        encoder: AudioEncoder.aacLc,
-        bitRate: 64000,
-        sampleRate: 16000, // 16 kHz — Whisper's native rate
-        numChannels: 1, // mono
-      ),
-      path: _tempPath!,
-    );
-
-    _isRecording = true;
-    _startAmplitudePolling();
-    _log.d('Recording started');
+  /// Lets a [start] that is still opening the mic finish first.
+  Future<void> _settleStart() async {
+    final pending = _starting;
+    if (pending != null) await pending;
   }
 
   /// Stop recording and return the audio bytes.
-  /// Returns null if no data was captured.
+  /// Returns null if no data was captured, or if the mic was open for less
+  /// than [_minRecording] (a tap, not speech: speech-to-text tends to invent
+  /// words from such a clip).
   Future<Uint8List?> stop() async {
+    await _settleStart();
     if (!_isRecording) return null;
     _stopAmplitudePolling();
     _isRecording = false;
+    final heldFor = _openFor.elapsed;
+    _openFor.stop();
 
     try {
       final path = await _recorder.stop();
@@ -70,7 +109,7 @@ class MicRecorderService {
       if (!await file.exists()) return null;
 
       final bytes = await file.readAsBytes();
-      _log.d('Captured ${bytes.length} bytes');
+      _log.d('Captured ${bytes.length} bytes in ${heldFor.inMilliseconds} ms');
 
       // Clean up temp file.
       try {
@@ -79,6 +118,10 @@ class MicRecorderService {
         _log.d('temp file cleanup: $e');
       }
 
+      if (heldFor < _minRecording) {
+        _log.d('Too short to be speech — discarded');
+        return null;
+      }
       return bytes;
     } catch (e) {
       _log.e('stop() error', e);
@@ -88,6 +131,7 @@ class MicRecorderService {
 
   /// Cancel recording and discard any captured audio.
   Future<void> cancel() async {
+    await _settleStart();
     if (!_isRecording) return;
     _stopAmplitudePolling();
     _isRecording = false;
