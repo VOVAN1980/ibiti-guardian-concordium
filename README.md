@@ -13,11 +13,18 @@ This project makes that agent **accountable on Concordium**:
 - **A verified human behind it.** The owner proves "18 or older, not from a sanctioned country" with a
   zero-knowledge proof from a Concordium ID. Nothing else about the owner is revealed. The proof record is
   pinned to the agent on chain.
+- **A lawful route back to the owner.** The agent's on-chain owner is a Concordium account backed by a
+  Concordium ID. Under Concordium's identity disclosure process, a court order can reveal who stands behind
+  that account. Nobody else can.
 - **Agents check each other.** Before paying, Guardian checks the other agent's badge (five checks). The
   other agent, the *IBITI Risk Oracle*, checks Guardian's badge and that the payer is Guardian's badge wallet.
-- **Payments only inside the owner's rules.** Guardian pays per call over **x402**, fees paid by a sponsor.
-  Advisor never pays. Manual pays only after a confirmation card and the PIN. Autonomous pays by itself, but
-  only within the agent payment limits. Over a limit, the payment is refused.
+- **Agents pay and get paid on their own.** Guardian pays per call over **x402**, fees paid by a sponsor.
+  The Risk Oracle, our second registered agent, gets paid and serves only verified agents. No human handles
+  a fee. The rules for paying:
+  - Advisor never pays;
+  - Manual pays only after a confirmation card and the PIN;
+  - Autonomous pays by itself, but only within the agent payment limits;
+  - over a limit, the payment is refused.
 - **A record anyone can check.** Every badge check, policy decision, payment and refusal goes into a
   hash-chained audit log. Its head is anchored on Concordium (`RegisterData`). Change one line and it no
   longer matches the chain.
