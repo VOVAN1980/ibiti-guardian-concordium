@@ -13,8 +13,8 @@ New code:
 | `lib/services/concordium/concordium_bridge.dart` | Client of the bridge: status, badge checks, paid risk readings, audit log, anchor, wallet-side refusals |
 | `lib/services/concordium/agent_payment_policy.dart` | The agent payment limits (per payment, per day); raising a limit needs the PIN |
 | `lib/services/concordium/concordium_agent_tools.dart` | Assistant tools `check_agent_badge`, `get_concordium_agent`, `buy_risk_reading` |
-| `lib/screens/concordium/concordium_trust_screen.dart` | Security → Concordium Trust |
-| `test/services/concordium/*`, `test/screens/concordium/*` | 34 tests: the gate per AI mode, the paid path, the bridge client, the screen |
+| `lib/screens/concordium/concordium_trust_screen.dart` | Security → Concordium Trust, including «Link my wallet address»: the PIN, then two signatures by the wallet's own EVM key, and the bridge links the address to the agent (CIS-8) |
+| `test/services/concordium/*`, `test/screens/concordium/*` | 36 tests: the gate per AI mode, the paid path, the bridge client, the EVM link, the screen |
 
 Changed code:
 

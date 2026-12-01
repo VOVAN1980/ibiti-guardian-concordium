@@ -86,7 +86,7 @@ void main() {
     expect(find.text('—'), findsOneWidget, reason: 'unknown balance shows a dash, not 0 CCD');
 
     final list = find.byType(Scrollable).first;
-    for (final title in ['Owner proof', 'Agent payment limits', 'Check another agent', 'IBITI Risk Oracle', 'Audit log']) {
+    for (final title in ['Owner proof', 'Wallet address on EVM chains', 'Agent payment limits', 'Check another agent', 'IBITI Risk Oracle', 'Audit log']) {
       await tester.scrollUntilVisible(find.text(title), 300, scrollable: list);
       expect(find.text(title), findsOneWidget);
       expect(tester.takeException(), isNull);

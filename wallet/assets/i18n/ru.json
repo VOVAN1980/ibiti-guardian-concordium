@@ -1714,5 +1714,17 @@
   "mktStart": "Пуск",
   "settingsSecuritySub": "Управление доступом к Vault",
   "policyFundingSource": "Источник средств",
-  "fundingFromPolicy": "из политики"
+  "fundingFromPolicy": "из политики",
+  "ct_evmTitle": "Адрес кошелька в EVM-сетях",
+  "ct_linked": "Привязан",
+  "ct_notLinked": "Не привязан",
+  "ct_evmText": "Привязывает EVM-адрес этого кошелька к агенту в реестре внешних ключей Concordium (CIS-8). Приложения в Ethereum, BNB Chain и других сетях смогут найти проверенного агента по одному адресу.",
+  "ct_evmAddress": "Адрес",
+  "ct_evmRegistry": "Реестр ключей",
+  "ct_evmAgent": "Записано в агента",
+  "ct_evmLink": "Привязать адрес кошелька",
+  "ct_evmNote": "Ваш PIN, затем две подписи кошельком. Без транзакций и без списаний.",
+  "ct_evmNoWallet": "Адреса кошелька пока нет.",
+  "ct_evmSignFailed": "Кошелёк не подписал.",
+  "ct_evmLinked": "Адрес кошелька привязан к агенту на Concordium."
 }

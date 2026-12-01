@@ -1659,5 +1659,17 @@
   "mktStart": "Start",
   "settingsSecuritySub": "Vault access control",
   "policyFundingSource": "Funding source",
-  "fundingFromPolicy": "from policy"
+  "fundingFromPolicy": "from policy",
+  "ct_evmTitle": "Wallet address on EVM chains",
+  "ct_linked": "Linked",
+  "ct_notLinked": "Not linked",
+  "ct_evmText": "Links this wallet's EVM address to the agent in Concordium's External Key Registry (CIS-8). Apps on Ethereum, BNB Chain and other chains can then find the verified agent from the address alone.",
+  "ct_evmAddress": "Address",
+  "ct_evmRegistry": "Key registry",
+  "ct_evmAgent": "Set on the agent",
+  "ct_evmLink": "Link my wallet address",
+  "ct_evmNote": "Your PIN, then two signatures by your wallet. No transaction, no funds.",
+  "ct_evmNoWallet": "No wallet address yet.",
+  "ct_evmSignFailed": "The wallet did not sign.",
+  "ct_evmLinked": "Wallet address linked to the agent on Concordium."
 }

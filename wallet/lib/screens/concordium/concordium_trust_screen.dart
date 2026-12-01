@@ -7,6 +7,8 @@ import 'package:ibiti_guardian/services/concordium/agent_payment_policy.dart';
 import 'package:ibiti_guardian/services/concordium/concordium_agent_tools.dart';
 import 'package:ibiti_guardian/services/concordium/concordium_bridge.dart';
 import 'package:ibiti_guardian/services/localization_service.dart';
+import 'package:ibiti_guardian/services/vault/ibiti_vault_service.dart';
+import 'package:ibiti_guardian/services/vault/ibiti_vault_signer.dart';
 import 'package:ibiti_guardian/theme/guardian_colors.dart';
 import 'package:ibiti_guardian/theme/guardian_text_styles.dart';
 import 'package:ibiti_guardian/widgets/guardian_glass_card.dart';
@@ -68,6 +70,8 @@ class _ConcordiumTrustScreenState extends State<ConcordiumTrustScreen> {
   Map<String, dynamic>? _purchase;
 
   bool _anchoring = false;
+  bool _linking = false;
+  String? _linkError;
 
   @override
   void initState() {
@@ -177,6 +181,42 @@ class _ConcordiumTrustScreenState extends State<ConcordiumTrustScreen> {
     }
   }
 
+  /// Links the wallet's EVM address to the agent: PIN, then two message signatures by the wallet's own key
+  /// (no transaction, no funds), then the bridge writes the link on Concordium.
+  Future<void> _linkEvm() async {
+    // The primary EVM address: the one the embedded wallet signs with.
+    final address = IBITIVaultService.instance.addressForChain('bsc');
+    if (address.isEmpty) {
+      setState(() => _linkError = _l('evmNoWallet', 'No wallet address yet.'));
+      return;
+    }
+    if (!await VaultUnlockScreen.requireAuth(context, forceSetup: true)) return;
+    setState(() {
+      _linking = true;
+      _linkError = null;
+    });
+    try {
+      final signer = IBITIVaultSigner.instance;
+      final message = await _bridge.evmLinkMessage(address);
+      final messageHex = '0x${utf8.encode(message).map((b) => b.toRadixString(16).padLeft(2, '0')).join()}';
+      final sig1 = await signer.signDappMessageHex(messageHex, expectedAddress: address, canProceed: () => mounted);
+      if (sig1 == null) throw ConcordiumBridgeException(_l('evmSignFailed', 'The wallet did not sign.'));
+      final canonical = await _bridge.evmLinkPrepare(address, sig1);
+      final sig2 = await signer.signDappMessageHex(canonical, expectedAddress: address, canProceed: () => mounted);
+      if (sig2 == null) throw ConcordiumBridgeException(_l('evmSignFailed', 'The wallet did not sign.'));
+      await _bridge.evmLinkComplete(address, sig2);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(_l('evmLinked', 'Wallet address linked to the agent on Concordium.'))));
+      }
+      await _refresh();
+    } catch (e) {
+      if (mounted) setState(() => _linkError = e is ConcordiumBridgeException ? e.message : '$e');
+    } finally {
+      if (mounted) setState(() => _linking = false);
+    }
+  }
+
   Future<void> _editLimits() async {
     final current = _policy.limits;
     final next = await showDialog<AgentPaymentLimits>(
@@ -226,6 +266,8 @@ class _ConcordiumTrustScreenState extends State<ConcordiumTrustScreen> {
               _agentCard(),
               const SizedBox(height: 12),
               _ownerCard(),
+              const SizedBox(height: 12),
+              _evmCard(),
               const SizedBox(height: 12),
               _limitsCard(),
               const SizedBox(height: 12),
@@ -404,6 +446,48 @@ class _ConcordiumTrustScreenState extends State<ConcordiumTrustScreen> {
             _l('ownerHint',
                 'On the PC, open http://127.0.0.1:8787/owner/prove and approve the proof in the Concordium wallet.'),
             style: GuardianTextStyles.bodySecondary,
+          ),
+      ],
+    );
+  }
+
+  Widget _evmCard() {
+    final link = _status!.evmLink;
+    final linked = link != null;
+    return _section(
+      Icons.link_rounded,
+      _l('evmTitle', 'Wallet address on EVM chains'),
+      trailing: _chip(linked, _l('linked', 'Linked'), _l('notLinked', 'Not linked')),
+      [
+        Text(
+          _l('evmText',
+              'Links this wallet\'s EVM address to the agent in Concordium\'s External Key Registry (CIS-8). Apps on Ethereum, BNB Chain and other chains can then find the verified agent from the address alone.'),
+          style: GuardianTextStyles.bodySecondary.copyWith(fontSize: 13),
+        ),
+        const SizedBox(height: 8),
+        if (linked) ...[
+          _row(_l('evmAddress', 'Address'), _short(link.address), mono: true),
+          _row(_l('evmRegistry', 'Key registry'), _l('openTx', 'Open transaction'), onTap: () => _open(link.registerUrl)),
+          _row(_l('evmAgent', 'Set on the agent'), _l('openTx', 'Open transaction'), onTap: () => _open(link.referenceUrl)),
+        ] else ...[
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _linking ? null : _linkEvm,
+              icon: _linking
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.link_rounded),
+              label: Text(_l('evmLink', 'Link my wallet address')),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(_l('evmNote', 'Your PIN, then two signatures by your wallet. No transaction, no funds.'),
+              style: GuardianTextStyles.caption),
+        ],
+        if (_linkError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(_linkError!, style: GuardianTextStyles.caption.copyWith(color: GuardianColors.danger)),
           ),
       ],
     );

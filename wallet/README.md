@@ -57,6 +57,7 @@ In every mode:
   - The AI permission «Pay verified AI agents».
   - Agent payment limits.
   - The Security → Concordium Trust screen.
+  - Linking the wallet's EVM address to the agent (CIS-8), signed by the wallet's own key.
 
 ## Build
 

@@ -10,6 +10,10 @@ This project makes that agent **accountable on Concordium**:
 
 - **An agent with an identity.** The Guardian agent is registered in the CIS-8004 Agent Registry, and its
   Agent Card carries a Concordium badge. The card's SHA-256 is pinned on chain.
+- **Found from the chain where it acts.** The wallet's EVM address (BNB Chain and other EVM chains) is
+  linked to the agent in the CIS-8 External Key Registry. The wallet's own key signed the link, and the
+  contract checked that signature on chain. An app on an EVM chain can find the verified agent and its owner
+  from the address alone (`agent_by_external_reference` on the hosted MCP server).
 - **A verified human behind it.** The owner proves "18 or older, not from a sanctioned country" with a
   zero-knowledge proof from a Concordium ID. Nothing else about the owner is revealed. The proof record is
   pinned to the agent on chain.
@@ -46,13 +50,15 @@ This project makes that agent **accountable on Concordium**:
 | Manual mode: card + PIN, the agent pays 1 CCD over x402 | [aa35ffec…](https://ccdexplorer.io/testnet/transaction/aa35ffec7c669289b4ffac0a7409fd49366a8f0b42788295da216d11a03655c9) |
 | Autonomous mode: the agent pays 1 CCD by itself | [53ddca22…](https://ccdexplorer.io/testnet/transaction/53ddca225196fdaaad4c7106eadd4733c74cf23c51fb128b845ee7a00ba9c7fb) |
 | Over a 0.5 CCD limit: refused, nothing paid (log entry #14) | [the log](docs/audit/audit.jsonl) |
-| Audit log anchored (`RegisterData` = `GUARDIAN-AUDIT/v1\|<seq>\|<head hash>`) | [#9: 36ab71f6…](https://ccdexplorer.io/testnet/transaction/36ab71f673cd96944ebe579d3a49c8c4a6f2a5eeda02c37eb3e40e990e69ac0d) · [#14: b509fb2a…](https://ccdexplorer.io/testnet/transaction/b509fb2a88e65d9a158adedadca808c1fc15b2c572e28113844c00ca4c6730f1) |
+| Wallet EVM address `0x73761D…8d9015` registered in CIS-8, signed by the wallet's key (`registerExternalKey`) | [ca386070…](https://ccdexplorer.io/testnet/transaction/ca3860707166038c423f77a62fc2f256ea83cdf967152778598f0250f988e3cc) |
+| …and set as the Guardian agent's external reference (`setExternalReference`) | [b71d3aff…](https://ccdexplorer.io/testnet/transaction/b71d3affed8ab680e13583cb30157f33f4d18b0bff0fa2ebfda36c825b919a6e) |
+| Audit log anchored (`RegisterData` = `GUARDIAN-AUDIT/v1\|<seq>\|<head hash>`) | [#9: 36ab71f6…](https://ccdexplorer.io/testnet/transaction/36ab71f673cd96944ebe579d3a49c8c4a6f2a5eeda02c37eb3e40e990e69ac0d) · [#14: b509fb2a…](https://ccdexplorer.io/testnet/transaction/b509fb2a88e65d9a158adedadca808c1fc15b2c572e28113844c00ca4c6730f1) · [#15: a1dc69ce…](https://ccdexplorer.io/testnet/transaction/a1dc69ceda28ba5a93b71ea02d4719b43d6b8a3e7f27aec863810968065ddfba) |
 
 The owner proof record can be checked too: its SHA-256 equals the hash in the `ownerProof` metadata on chain.
 
 ## Verify the audit log yourself
 
-The log of the recorded demo and one `npm run demo` run is in [`docs/audit/`](docs/audit). This reads every anchor back from the chain
+The log of the recorded demo, one `npm run demo` run and the EVM address link is in [`docs/audit/`](docs/audit). This reads every anchor back from the chain
 and recomputes the hash chain. No keys are needed:
 
 ```
@@ -62,9 +68,10 @@ npm run verify-audit
 ```
 
 ```
-hash chain: 15 entries, intact
+hash chain: 16 entries, intact
 OK   anchor #9 by 4n9fxhXW…vd71i1  https://ccdexplorer.io/testnet/transaction/36ab71f6…
 OK   anchor #14 by 4n9fxhXW…vd71i1  https://ccdexplorer.io/testnet/transaction/b509fb2a…
+OK   anchor #15 by 4n9fxhXW…vd71i1  https://ccdexplorer.io/testnet/transaction/a1dc69ce…
 VERIFIED: the log matches what is anchored on Concordium.
 ```
 
@@ -112,7 +119,7 @@ changed and how to build it is in [`wallet/CONCORDIUM.md`](wallet/CONCORDIUM.md)
   - at most one payment per request.
 - **Screen:** Security → **Concordium Trust**. It shows the agent and its checks, the owner proof, the
   limits, a check of another agent, the oracle and the audit log with an "Anchor on Concordium" button.
-- **Tests:** 1,500+ in the app (`flutter test`), 34 of them for the Concordium part.
+- **Tests:** 1,500+ in the app (`flutter test`), 36 of them for the Concordium part.
 
 ## How it fits together
 
@@ -130,6 +137,7 @@ bridge :8787 ── badge checks ──────────► Concordium Ag
 | Concordium component | Where |
 | --- | --- |
 | CIS-8004 Agent Registry `<12802,0>`, Agent Cards, badges | `bridge/src/registry.ts`, `docs/agents/` |
+| CIS-8 External Key Registry `<12801,0>`, external reference | `bridge/src/evm-link.ts` |
 | Concordium ID, Web3 ID zero-knowledge proof + verifier | `bridge/src/owner-proof.ts` |
 | x402 on Concordium (`@x402/concordium`), sponsored transactions | `bridge/src/x402.ts` |
 | `RegisterData` anchors | `bridge/src/audit.ts`, `bridge/scripts/verify-audit.ts` |

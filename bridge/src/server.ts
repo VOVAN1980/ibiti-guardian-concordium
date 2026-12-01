@@ -14,6 +14,7 @@ import { anchor, anchors, entries, record, verifyChain } from './audit.js';
 import { loadState } from './registry.js';
 import { RISK_READING_PRICE, facilitatorApp, jsonErrors, oracleApp, payAndCall, verifyBadge } from './x402.js';
 import { PROVE_PAGE, currentProof, newRequest, verifyPresentation } from './owner-proof.js';
+import { EVM_NAMESPACE, complete as completeEvmLink, currentLink, keyMessage, linkUrls, prepare as prepareEvmLink } from './evm-link.js';
 
 const BRIDGE_PORT = Number(process.env.BRIDGE_PORT ?? 8787);
 const FACILITATOR_PORT = Number(process.env.FACILITATOR_PORT ?? 8790);
@@ -109,6 +110,10 @@ app.get('/status', async (_q, r) => {
       url: explorerAccount(agent.address.address),
     },
     spentTodayMicroCcd: spentToday().toString(),
+    evmLink: (() => {
+      const l = currentLink();
+      return l ? { address: l.address, namespace: l.namespace, register: linkUrls(l).register, reference: linkUrls(l).reference } : null;
+    })(),
     owner: {
       address: owner.address.address,
       proof: proof
@@ -234,6 +239,38 @@ app.post('/audit/refusal', (q, r) => {
     by: 'wallet',
   });
   r.json({ seq: e.seq });
+});
+
+/**
+ * Links the wallet's EVM address to the Guardian agent (CIS-8 + external reference), in two signed steps.
+ * Step 1 returns the message to sign; step 2 its signature; step 3 the signature of the canonical bytes.
+ */
+const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+app.post('/evm-link/message', (q, r) => {
+  const address = String(q.body?.address ?? '');
+  if (!EVM_ADDRESS.test(address)) return r.status(400).json({ error: 'not an EVM address' });
+  r.json({ message: keyMessage(address, guardianBadge()), namespace: EVM_NAMESPACE });
+});
+app.post('/evm-link/prepare', async (q, r) => {
+  const address = String(q.body?.address ?? '');
+  if (!EVM_ADDRESS.test(address)) return r.status(400).json({ error: 'not an EVM address' });
+  try {
+    r.json(await prepareEvmLink(address, String(q.body?.signature ?? ''), owner, guardianBadge()));
+  } catch (e) {
+    r.status(400).json({ error: (e as Error).message });
+  }
+});
+app.post('/evm-link/complete', async (q, r) => {
+  const address = String(q.body?.address ?? '');
+  const tokenId = state()['guardian-agent.json']?.tokenId;
+  if (!EVM_ADDRESS.test(address) || !tokenId) return r.status(400).json({ error: 'not an EVM address or no agent' });
+  try {
+    const link = await completeEvmLink(address, String(q.body?.signature ?? ''), owner, tokenId);
+    record(guardianBadge(), 'evm_link', { address: link.address, namespace: link.namespace, registerTx: link.registerTx, referenceTx: link.referenceTx });
+    r.json({ ...link, urls: linkUrls(link) });
+  } catch (e) {
+    r.status(400).json({ error: (e as Error).message.slice(0, 300) });
+  }
 });
 
 app.get('/audit', (_q, r) => r.json({ entries: entries(), anchors: anchors(), intact: verifyChain() === -1 }));

@@ -121,6 +121,7 @@ class ConcordiumStatus {
     required this.auditEntries,
     required this.auditIntact,
     required this.lastAnchor,
+    this.evmLink,
   });
 
   final String network;
@@ -141,6 +142,9 @@ class ConcordiumStatus {
   final int auditEntries;
   final bool auditIntact;
   final AuditAnchor? lastAnchor;
+
+  /// The wallet's EVM address linked to the agent (CIS-8), or null.
+  final EvmLinkStatus? evmLink;
 
   factory ConcordiumStatus.fromJson(Map<String, dynamic> j) {
     final g = (j['guardian'] as Map?) ?? const {};
@@ -175,6 +179,26 @@ class ConcordiumStatus {
       auditEntries: (a['entries'] as num?)?.toInt() ?? 0,
       auditIntact: a['intact'] == true,
       lastAnchor: AuditAnchor.fromJson(a['lastAnchor']),
+      evmLink: EvmLinkStatus.fromJson(j['evmLink']),
+    );
+  }
+}
+
+/// The wallet's EVM address registered for the agent in the CIS-8 External Key Registry.
+class EvmLinkStatus {
+  EvmLinkStatus({required this.address, required this.namespace, this.registerUrl, this.referenceUrl});
+  final String address;
+  final String namespace;
+  final String? registerUrl;
+  final String? referenceUrl;
+
+  static EvmLinkStatus? fromJson(Object? j) {
+    if (j is! Map || j['address'] == null) return null;
+    return EvmLinkStatus(
+      address: j['address'].toString(),
+      namespace: (j['namespace'] ?? '').toString(),
+      registerUrl: (j['register'] ?? (j['urls'] is Map ? (j['urls'] as Map)['register'] : null))?.toString(),
+      referenceUrl: (j['reference'] ?? (j['urls'] is Map ? (j['urls'] as Map)['reference'] : null))?.toString(),
     );
   }
 }
@@ -352,7 +376,7 @@ class ConcordiumBridge {
       throw ConcordiumBridgeException(
           'The Concordium bridge is not reachable at $baseUrl.');
     }
-    if (res.statusCode != 200 && !(allowRefusal && res.statusCode == 403)) {
+    if (res.statusCode != 200 && !(allowRefusal && (res.statusCode == 403 || res.statusCode == 400))) {
       throw ConcordiumBridgeException(_statusMessage(res.statusCode, path));
     }
     return _parse(res.body, path);
@@ -451,6 +475,29 @@ class ConcordiumBridge {
     } catch (e) {
       _log.w('refusal not recorded: $e');
     }
+  }
+
+  /// Link the wallet's EVM address to the agent, step 1: the message that reveals the public key.
+  Future<String> evmLinkMessage(String address) async {
+    final j = await _post('/evm-link/message', {'address': address});
+    return (j['message'] ?? '').toString();
+  }
+
+  /// Step 2: the signed message → the CIS-8 canonical bytes (0x-hex) to sign next.
+  Future<String> evmLinkPrepare(String address, String signature) async {
+    final j = await _post('/evm-link/prepare', {'address': address, 'signature': signature}, allowRefusal: true);
+    final hex = j['canonicalHex']?.toString();
+    if (hex == null) throw ConcordiumBridgeException((j['error'] ?? 'The bridge refused the signature.').toString());
+    return hex;
+  }
+
+  /// Step 3: the signed canonical bytes → registered in CIS-8 and set on the agent (two transactions).
+  Future<EvmLinkStatus> evmLinkComplete(String address, String signature) async {
+    final j = await _post('/evm-link/complete', {'address': address, 'signature': signature},
+        timeout: _payTimeout, allowRefusal: true);
+    final link = EvmLinkStatus.fromJson(j);
+    if (link == null) throw ConcordiumBridgeException((j['error'] ?? 'The link was not recorded.').toString());
+    return link;
   }
 
   /// Null when there is nothing new to anchor.

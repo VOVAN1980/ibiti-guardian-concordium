@@ -153,6 +153,51 @@ void main() {
             .having((e) => e is ConcordiumBridgeTimeout, 'unknown outcome', isFalse)));
   });
 
+  test('EVM link: message, canonical bytes, completion and a refused signature', () async {
+    bridge.client = MockClient((req) async {
+      final body = jsonDecode(req.body) as Map;
+      switch (req.url.path) {
+        case '/evm-link/message':
+          return http.Response(jsonEncode({'message': 'IBITI Guardian: link wallet ${body['address']}'}), 200);
+        case '/evm-link/prepare':
+          return body['signature'] == '0xbad'
+              ? http.Response(jsonEncode({'error': 'the signature is not from this address'}), 400)
+              : http.Response(jsonEncode({'canonicalHex': '0xabcd'}), 200);
+        case '/evm-link/complete':
+          return http.Response(
+              jsonEncode({
+                'address': body['address'],
+                'namespace': 'eip155:56',
+                'urls': {'register': 'https://x/r', 'reference': 'https://x/f'}
+              }),
+              200);
+      }
+      return http.Response('{}', 404);
+    });
+    const a = '0x7376000000000000000000000000000000009015';
+    expect(await bridge.evmLinkMessage(a), contains(a));
+    expect(await bridge.evmLinkPrepare(a, '0xgood'), '0xabcd');
+    expect(
+        () => bridge.evmLinkPrepare(a, '0xbad'),
+        throwsA(isA<ConcordiumBridgeException>()
+            .having((e) => e.message, 'message', contains('not from this address'))));
+    final link = await bridge.evmLinkComplete(a, '0xsig');
+    expect(link.address, a);
+    expect(link.registerUrl, 'https://x/r');
+    expect(link.referenceUrl, 'https://x/f');
+  });
+
+  test('status: the EVM link is read when present', () async {
+    bridge.client = MockClient((_) async => http.Response(
+        jsonEncode({
+          'evmLink': {'address': '0xabc', 'namespace': 'eip155:56', 'register': 'https://r', 'reference': 'https://f'}
+        }),
+        200));
+    final s = await bridge.status();
+    expect(s.evmLink!.address, '0xabc');
+    expect(s.evmLink!.referenceUrl, 'https://f');
+  });
+
   test('anchor: null when there is nothing to anchor', () async {
     bridge.client = MockClient((_) async => http.Response('null', 200));
     expect(await bridge.anchor(), isNull);
