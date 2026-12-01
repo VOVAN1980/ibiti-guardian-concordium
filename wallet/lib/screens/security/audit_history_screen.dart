@@ -33,9 +33,12 @@ class _AuditHistoryScreenState extends State<AuditHistoryScreen> {
         ),
       ),
       body: entries.isEmpty
-          ? const Center(
+          ? Center(
               child: Text(
-                'Журнал пуст.\nВыполненных действий еще нет.',
+                LocalizationService.instance.t('auditEmpty', {
+                  'default':
+                      'The log is empty.\nNo actions have been carried out yet.',
+                }),
                 textAlign: TextAlign.center,
                 style: GuardianTextStyles.bodySecondary,
               ),
@@ -129,7 +132,11 @@ class _AuditHistoryScreenState extends State<AuditHistoryScreen> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  'Блок: ${e.result.message}',
+                                  LocalizationService.instance.t(
+                                      'auditBlocked', {
+                                    'msg': e.result.message,
+                                    'default': 'Blocked: ${e.result.message}',
+                                  }),
                                   style: GuardianTextStyles.caption
                                       .copyWith(color: GuardianColors.danger),
                                 ),
@@ -155,7 +162,9 @@ class _AuditHistoryScreenState extends State<AuditHistoryScreen> {
     );
   }
 
-  String _formatDate(DateTime date) {
+  String _formatDate(DateTime at) {
+    final t = LocalizationService.instance;
+    final date = at.toLocal();
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final aDate = DateTime(date.year, date.month, date.day);
@@ -163,9 +172,10 @@ class _AuditHistoryScreenState extends State<AuditHistoryScreen> {
         '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
 
     if (aDate == today) {
-      return 'Сегодня, $timeStr';
-    } else if (aDate == today.subtract(const Duration(days: 1))) {
-      return 'Вчера, $timeStr';
+      return t.t('auditToday', {'time': timeStr, 'default': 'Today, $timeStr'});
+    } else if (aDate == DateTime(now.year, now.month, now.day - 1)) {
+      return t.t('auditYesterday',
+          {'time': timeStr, 'default': 'Yesterday, $timeStr'});
     }
     return '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year} $timeStr';
   }

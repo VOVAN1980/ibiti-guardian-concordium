@@ -1671,5 +1671,21 @@
   "ct_evmNote": "Mã PIN của bạn, sau đó ví ký hai lần. Không có giao dịch, không tốn tiền.",
   "ct_evmNoWallet": "Chưa có địa chỉ ví.",
   "ct_evmSignFailed": "Ví đã không ký.",
-  "ct_evmLinked": "Đã liên kết địa chỉ ví với tác nhân trên Concordium."
+  "ct_evmLinked": "Đã liên kết địa chỉ ví với tác nhân trên Concordium.",
+  "privyReauthTitle": "Cần đăng nhập lại",
+  "privyReauthBody": "Phiên đăng nhập đã hết hạn. Để ký giao dịch, hãy đăng nhập lại bằng đúng tài khoản Google hoặc email bạn đã dùng để tạo ví.",
+  "privyReauthBack": "Quay lại",
+  "privyReauthSignIn": "Đăng nhập",
+  "privyReauthHint": "Phiên đã hết hạn. Hãy đăng nhập lại để ký giao dịch.",
+  "privyReauthFailed": "Không thể đăng nhập. Hãy dùng đúng tài khoản bạn đã dùng để tạo ví này.",
+  "privyAuthSendCodeFailed": "Không thể gửi mã tới email này.",
+  "privyAuthInvalidCode": "Mã xác minh không hợp lệ.",
+  "privyAuthGoogleFailed": "Không thể đăng nhập bằng Google. Vui lòng thử lại.",
+  "privyAuthPlatformError": "Lỗi nền tảng: {msg}",
+  "privyAuthUnknownError": "Lỗi không mong muốn: {msg}",
+  "privyAuthVerify": "Xác minh",
+  "auditEmpty": "Nhật ký trống.\nChưa có hành động nào được thực hiện.",
+  "auditBlocked": "Đã chặn: {msg}",
+  "auditToday": "Hôm nay, {time}",
+  "auditYesterday": "Hôm qua, {time}"
 }

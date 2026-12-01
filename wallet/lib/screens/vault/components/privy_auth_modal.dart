@@ -21,25 +21,29 @@ Future<void> showPrivyLoginModal(BuildContext context) async {
 Future<bool> ensurePrivySession(BuildContext context) async {
   if (await IBITIVaultService.instance.hasPrivySession()) return true;
   if (!context.mounted) return false;
+  final t = LocalizationService.instance;
   final signIn = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       backgroundColor: GuardianColors.surface,
-      title: const Text('Нужна повторная авторизация',
-          style: TextStyle(color: Colors.white)),
-      content: const Text(
-        'Сессия входа истекла. Чтобы подписать транзакцию, войдите снова '
-        'тем же аккаунтом Google или email, через который создавали кошелёк.',
-        style: TextStyle(color: GuardianColors.textSecondary),
+      title: Text(t.t('privyReauthTitle', {'default': 'Sign in again'}),
+          style: const TextStyle(color: Colors.white)),
+      content: Text(
+        t.t('privyReauthBody', {
+          'default': 'Your sign-in session has expired. To sign the '
+              'transaction, sign in again with the same Google account or '
+              'email you used to create the wallet.',
+        }),
+        style: const TextStyle(color: GuardianColors.textSecondary),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Назад'),
+          child: Text(t.t('privyReauthBack', {'default': 'Back'})),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Войти'),
+          child: Text(t.t('privyReauthSignIn', {'default': 'Sign in'})),
         ),
       ],
     ),
@@ -90,7 +94,8 @@ class _PrivyAuthModalState extends State<_PrivyAuthModal> {
     if (ok) {
       setState(() => _isVerifyMode = true);
     } else {
-      _showError('Не удалось отправить код на email.');
+      _showError(LocalizationService.instance.t('privyAuthSendCodeFailed',
+          {'default': 'Could not send the code to this email.'}));
     }
   }
 
@@ -116,13 +121,16 @@ class _PrivyAuthModalState extends State<_PrivyAuthModal> {
     } else {
       _showError(widget.reauth
           ? _reauthFailedMessage
-          : 'Недействительный код подтверждения.');
+          : LocalizationService.instance.t('privyAuthInvalidCode',
+              {'default': 'Invalid verification code.'}));
     }
   }
 
-  static const _reauthFailedMessage =
-      'Не удалось войти. Используйте тот же аккаунт, через который '
-      'создавали этот кошелёк.';
+  String get _reauthFailedMessage =>
+      LocalizationService.instance.t('privyReauthFailed', {
+        'default': 'Could not sign in. Use the same account you used to '
+            'create this wallet.',
+      });
 
   void _showError(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -172,11 +180,13 @@ class _PrivyAuthModalState extends State<_PrivyAuthModal> {
                     ),
                     if (widget.reauth) ...[
                       const SizedBox(height: 12),
-                      const Text(
-                        'Сессия истекла. Войдите снова, чтобы подписать '
-                        'транзакцию.',
+                      Text(
+                        LocalizationService.instance.t('privyReauthHint', {
+                          'default': 'Your session has expired. Sign in '
+                              'again to sign the transaction.',
+                        }),
                         textAlign: TextAlign.center,
-                        style: TextStyle(
+                        style: const TextStyle(
                             color: GuardianColors.textSecondary, fontSize: 14),
                       ),
                     ],
@@ -236,7 +246,7 @@ class _PrivyAuthModalState extends State<_PrivyAuthModal> {
               log.d('Google login start');
               setState(() => _isLoading = true);
 
-              // Вызов реального метода логина через SDK
+              // Real Privy SDK sign-in.
               final ok = await IBITIVaultService.instance
                   .loginWithGoogle(reauth: widget.reauth);
 
@@ -256,19 +266,26 @@ class _PrivyAuthModalState extends State<_PrivyAuthModal> {
               } else {
                 _showError(widget.reauth
                     ? _reauthFailedMessage
-                    : 'Не удалось войти через Google. Попробуйте еще раз.');
+                    : LocalizationService.instance.t('privyAuthGoogleFailed', {
+                        'default':
+                            'Could not sign in with Google. Please try again.',
+                      }));
               }
             } on PlatformException catch (e) {
               if (!mounted) return;
               setState(() => _isLoading = false);
               log.e('PlatformException code=${e.code}', e);
               // stacktrace suppressed in production
-              _showError('Ошибка платформы: ${e.message}');
+              _showError(LocalizationService.instance.t('privyAuthPlatformError', {
+                'msg': e.message ?? e.code,
+                'default': 'Platform error: ${e.message ?? e.code}',
+              }));
             } catch (e) {
               if (!mounted) return;
               setState(() => _isLoading = false);
               log.e('Google login error', e);
-              _showError('Неизвестная ошибка: $e');
+              _showError(LocalizationService.instance.t('privyAuthUnknownError',
+                  {'msg': e, 'default': 'Unexpected error: $e'}));
             }
           },
         ).animate().fadeIn(delay: 100.ms),
@@ -384,8 +401,10 @@ class _PrivyAuthModalState extends State<_PrivyAuthModal> {
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16)),
             ),
-            child: const Text('Verify',
-                style: TextStyle(
+            child: Text(
+                LocalizationService.instance
+                    .t('privyAuthVerify', {'default': 'Verify'}),
+                style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
                     fontSize: 16)),

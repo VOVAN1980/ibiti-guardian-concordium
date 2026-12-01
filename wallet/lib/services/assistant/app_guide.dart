@@ -67,8 +67,8 @@ POLICY («Защита» → «Политика»)
   the Send/Swap windows (even AI-filled). «Мин. баланс для торговли»: no
   exchange buy below it.
 - «AI Мандат» (allowed assets, networks, venues) and «Макс. размер позиции»
-  bound every AI operation. «Источник средств»: exchange API keys (give the
-  key read + spot trading rights, no withdrawals).
+  bound every AI operation. «Источник средств» (Funding source): exchange
+  API keys (give the key read + spot trading rights, no withdrawals).
 - EPK (Eternal Permission Kernel) checks transactions before signing; for AI,
   market and dApp requests it also enforces trusted addresses and spend
   limits. It holds no keys. Status: Policy → «EPK Статус». Paused EPK: the AI

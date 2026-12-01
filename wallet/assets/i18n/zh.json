@@ -1671,5 +1671,21 @@
   "ct_evmNote": "先输入 PIN 码，再由钱包签名两次。不产生交易，不动用资金。",
   "ct_evmNoWallet": "尚无钱包地址。",
   "ct_evmSignFailed": "钱包未签名。",
-  "ct_evmLinked": "钱包地址已关联到 Concordium 上的代理。"
+  "ct_evmLinked": "钱包地址已关联到 Concordium 上的代理。",
+  "privyReauthTitle": "需要重新登录",
+  "privyReauthBody": "登录会话已过期。如需签署交易，请使用创建钱包时所用的同一 Google 账号或邮箱重新登录。",
+  "privyReauthBack": "返回",
+  "privyReauthSignIn": "登录",
+  "privyReauthHint": "会话已过期。请重新登录以签署交易。",
+  "privyReauthFailed": "无法登录。请使用创建此钱包时所用的同一账号。",
+  "privyAuthSendCodeFailed": "无法向此邮箱发送验证码。",
+  "privyAuthInvalidCode": "验证码无效。",
+  "privyAuthGoogleFailed": "无法通过 Google 登录，请重试。",
+  "privyAuthPlatformError": "平台错误：{msg}",
+  "privyAuthUnknownError": "意外错误：{msg}",
+  "privyAuthVerify": "验证",
+  "auditEmpty": "日志为空。\n尚未执行任何操作。",
+  "auditBlocked": "已拦截：{msg}",
+  "auditToday": "今天 {time}",
+  "auditYesterday": "昨天 {time}"
 }

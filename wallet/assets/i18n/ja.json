@@ -1671,5 +1671,21 @@
   "ct_evmNote": "PINを入力した後、ウォレットで2回署名します。トランザクションは発生せず、資金も動きません。",
   "ct_evmNoWallet": "ウォレットアドレスがまだありません。",
   "ct_evmSignFailed": "ウォレットが署名しませんでした。",
-  "ct_evmLinked": "ウォレットアドレスをConcordium上のエージェントにリンクしました。"
+  "ct_evmLinked": "ウォレットアドレスをConcordium上のエージェントにリンクしました。",
+  "privyReauthTitle": "再ログインが必要です",
+  "privyReauthBody": "ログインセッションの有効期限が切れました。取引に署名するには、ウォレットを作成したときと同じ Google アカウントまたはメールアドレスで再度ログインしてください。",
+  "privyReauthBack": "戻る",
+  "privyReauthSignIn": "ログイン",
+  "privyReauthHint": "セッションの有効期限が切れました。取引に署名するには再度ログインしてください。",
+  "privyReauthFailed": "ログインできませんでした。このウォレットを作成したときと同じアカウントを使用してください。",
+  "privyAuthSendCodeFailed": "このメールアドレスにコードを送信できませんでした。",
+  "privyAuthInvalidCode": "認証コードが無効です。",
+  "privyAuthGoogleFailed": "Google でログインできませんでした。もう一度お試しください。",
+  "privyAuthPlatformError": "プラットフォームエラー: {msg}",
+  "privyAuthUnknownError": "予期しないエラー: {msg}",
+  "privyAuthVerify": "確認",
+  "auditEmpty": "ログは空です。\nまだ実行された操作はありません。",
+  "auditBlocked": "ブロック: {msg}",
+  "auditToday": "今日 {time}",
+  "auditYesterday": "昨日 {time}"
 }

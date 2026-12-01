@@ -688,7 +688,8 @@ class _OnChainTile extends StatelessWidget {
     if (diff.inMinutes < 60) return l.t('txAgoMinutes', {'n': diff.inMinutes});
     if (diff.inHours < 24) return l.t('txAgoHours', {'n': diff.inHours});
     if (diff.inDays < 30) return l.t('txAgoDays', {'n': diff.inDays});
-    return '${t.day}.${t.month.toString().padLeft(2, '0')}.${t.year}';
+    final d = t.toLocal();
+    return '${d.day}.${d.month.toString().padLeft(2, '0')}.${d.year}';
   }
 }
 
@@ -859,7 +860,8 @@ String _agoText(DateTime t) {
   if (diff.inMinutes < 60) return l.t('txAgoMinutes', {'n': diff.inMinutes});
   if (diff.inHours < 24) return l.t('txAgoHours', {'n': diff.inHours});
   if (diff.inDays < 30) return l.t('txAgoDays', {'n': diff.inDays});
-  return '${t.day}.${t.month.toString().padLeft(2, '0')}.${t.year}';
+  final d = t.toLocal();
+  return '${d.day}.${d.month.toString().padLeft(2, '0')}.${d.year}';
 }
 
 class _Badge extends StatelessWidget {

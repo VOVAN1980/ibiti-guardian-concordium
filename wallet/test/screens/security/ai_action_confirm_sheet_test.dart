@@ -159,4 +159,20 @@ void main() {
       expect(d.outcome, AiGateOutcome.cancelled);
     });
   });
+
+  group('aiActionNetworkLabel', () {
+    test('names the registry networks, also by common other spellings', () {
+      expect(aiActionNetworkLabel('bsc'), 'BNB Chain');
+      expect(aiActionNetworkLabel('BNB'), 'BNB Chain');
+      expect(aiActionNetworkLabel('ethereum'), 'Ethereum');
+      expect(aiActionNetworkLabel(' base '), 'Base');
+      expect(aiActionNetworkLabel('sol'), 'Solana');
+      expect(aiActionNetworkLabel('concordium'), 'Concordium testnet');
+    });
+
+    test('an unknown network is shown as it is, never as BNB Chain', () {
+      expect(aiActionNetworkLabel('optimism'), 'OPTIMISM');
+      expect(aiActionNetworkLabel('avalanche'), isNot('BNB Chain'));
+    });
+  });
 }

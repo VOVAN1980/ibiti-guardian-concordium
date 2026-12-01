@@ -1671,5 +1671,21 @@
   "ct_evmNote": "PIN 입력 후 지갑으로 두 번 서명합니다. 트랜잭션도 없고 자금도 사용되지 않습니다.",
   "ct_evmNoWallet": "아직 지갑 주소가 없습니다.",
   "ct_evmSignFailed": "지갑이 서명하지 않았습니다.",
-  "ct_evmLinked": "지갑 주소가 Concordium의 에이전트에 연결되었습니다."
+  "ct_evmLinked": "지갑 주소가 Concordium의 에이전트에 연결되었습니다.",
+  "privyReauthTitle": "다시 로그인해야 합니다",
+  "privyReauthBody": "로그인 세션이 만료되었습니다. 거래에 서명하려면 지갑을 만들 때 사용한 Google 계정 또는 이메일로 다시 로그인하세요.",
+  "privyReauthBack": "뒤로",
+  "privyReauthSignIn": "로그인",
+  "privyReauthHint": "세션이 만료되었습니다. 거래에 서명하려면 다시 로그인하세요.",
+  "privyReauthFailed": "로그인할 수 없습니다. 이 지갑을 만들 때 사용한 계정을 사용하세요.",
+  "privyAuthSendCodeFailed": "이 이메일로 코드를 보낼 수 없습니다.",
+  "privyAuthInvalidCode": "인증 코드가 올바르지 않습니다.",
+  "privyAuthGoogleFailed": "Google로 로그인할 수 없습니다. 다시 시도하세요.",
+  "privyAuthPlatformError": "플랫폼 오류: {msg}",
+  "privyAuthUnknownError": "예상치 못한 오류: {msg}",
+  "privyAuthVerify": "확인",
+  "auditEmpty": "기록이 비어 있습니다.\n아직 실행된 작업이 없습니다.",
+  "auditBlocked": "차단됨: {msg}",
+  "auditToday": "오늘 {time}",
+  "auditYesterday": "어제 {time}"
 }

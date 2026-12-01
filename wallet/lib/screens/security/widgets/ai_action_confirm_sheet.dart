@@ -6,6 +6,36 @@ import 'package:ibiti_guardian/services/security/ai_action_gate.dart';
 import 'package:ibiti_guardian/theme/guardian_colors.dart';
 import 'package:ibiti_guardian/theme/guardian_text_styles.dart';
 
+/// Common other spellings of the registry's chain keys.
+const _chainAliases = {
+  'bnb': 'bsc',
+  'bnbchain': 'bsc',
+  'binance': 'bsc',
+  'ethereum': 'eth',
+  'matic': 'polygon',
+  'arb': 'arbitrum',
+  'sol': 'solana',
+  'trx': 'tron',
+};
+
+/// The network an AI action really runs on, for the confirmation card.
+/// PrivyChainRegistry.getChain() falls back to BNB Chain for an unknown key,
+/// so this looks the key up itself and shows an unknown key as it is, never
+/// as another network.
+String aiActionNetworkLabel(String chainKey) {
+  final key = chainKey.trim().toLowerCase();
+  // Not an EVM chain, so it is not in the registry.
+  if (key == 'concordium') return 'Concordium testnet';
+  final wanted = _chainAliases[key] ?? key;
+  for (final chain in PrivyChainRegistry.supportedChains) {
+    if (chain.chainKey.toLowerCase() == wanted &&
+        chain.displayName.trim().isNotEmpty) {
+      return chain.displayName;
+    }
+  }
+  return chainKey.trim().toUpperCase();
+}
+
 /// The card the AI shows before it carries out a money action in
 /// «Автономный» mode: what, amount, where to, network or venue, fee — with
 /// «Отмена» / «Подтвердить». After «Подтвердить» AiActionGate asks for the
@@ -99,16 +129,6 @@ class _AiActionConfirmSheetState extends State<AiActionConfirmSheet> {
     return '${a.substring(0, 6)}…${a.substring(a.length - 4)}';
   }
 
-  static String _networkLabel(String chainKey) {
-    // Not an EVM chain: the registry would fall back to its default chain.
-    if (chainKey.toLowerCase() == 'concordium') return 'Concordium testnet';
-    try {
-      final name = PrivyChainRegistry.getChain(chainKey).displayName;
-      if (name.trim().isNotEmpty) return name;
-    } catch (_) {}
-    return chainKey.toUpperCase();
-  }
-
   static String _venueLabel(String venue) {
     switch (venue.trim().toLowerCase()) {
       case 'mexc':
@@ -154,7 +174,7 @@ class _AiActionConfirmSheetState extends State<AiActionConfirmSheet> {
       if (s.network?.trim().isNotEmpty ?? false)
         (
           t.t('aiActionCardNetwork', {'default': 'Network'}),
-          _networkLabel(s.network!.trim()),
+          aiActionNetworkLabel(s.network!.trim()),
         ),
       if (s.venue?.trim().isNotEmpty ?? false)
         (t.t('aiActionCardVenue', {'default': 'Venue'}), _venueLabel(s.venue!)),
