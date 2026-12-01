@@ -13,7 +13,11 @@
     "typecheck": "tsc --noEmit",
     "start": "tsx src/server.ts",
     "register": "tsx scripts/register-agents.ts",
-    "anchor": "tsx scripts/anchor.ts"
+    "anchor": "tsx scripts/anchor.ts",
+    "accounts": "tsx scripts/accounts.ts",
+    "check": "tsx scripts/check.ts",
+    "demo": "tsx scripts/demo.ts",
+    "verify-audit": "tsx scripts/verify-audit.ts"
   },
   "dependencies": {
     "@concordium/web-sdk": "12.1.0",

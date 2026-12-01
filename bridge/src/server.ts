@@ -218,6 +218,24 @@ app.post('/pay/risk-reading', (q, r) =>
   }),
 );
 
+/**
+ * A payment the wallet refused on its own (AI mode, PIN declined, over a limit, EPK paused) never reaches
+ * /pay, so the wallet reports it here: every refusal lands in the same hash-chained log.
+ */
+app.post('/audit/refusal', (q, r) => {
+  const b = q.body ?? {};
+  const text = (v: unknown, n: number) => String(v ?? '').slice(0, n);
+  const price = /^\d{1,20}$/.test(String(b.priceMicroCcd ?? '')) ? String(b.priceMicroCcd) : null;
+  const e = record(guardianBadge(), 'payment_refused', {
+    service: text(b.service, 40) || 'risk-reading',
+    reason: text(b.reason, 300),
+    mode: text(b.mode, 20),
+    priceMicroCcd: price,
+    by: 'wallet',
+  });
+  r.json({ seq: e.seq });
+});
+
 app.get('/audit', (_q, r) => r.json({ entries: entries(), anchors: anchors(), intact: verifyChain() === -1 }));
 
 let lastAnchorAt = 0;

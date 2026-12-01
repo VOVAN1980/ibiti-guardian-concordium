@@ -1,0 +1,109 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.buildlog/
+.history
+.svn/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Secrets and Security
+secrets/
+*.json.txt
+android/key.properties
+android/local.properties
+*.jks
+*.keystore
+KEYS.txt
+
+# Local binaries and large tools
+powershell.exe
+
+# Build artifacts and logs
+*.log
+*.txt.bak
+analysis*.txt
+analyze*.txt
+build_error.txt
+build_output.txt
+jarvis_*.txt
+*_core_dump.txt
+*_core_files_dump.txt
+
+# JARVIS persistent memory - never commit to git
+data/jarvis/
+
+_reports/
+
+scratch/
+
+# secrets
+secrets/
+*.env
+.env
+local.properties
+key.properties
+*.jks
+*.p12
+*.pem
+google-services.json
+privy.json
+credentials.json
+service-account.json
+
+# generated
+build/
+.dart_tool/
+.gradle/
+android/.gradle/
+android/app/build/
+**/flutter/ephemeral/
+**/build/
+*.apk
+*.aab
+*.db
+*.sqlite
+git_push_out.txt
+
+# личный скрипт обновления GitHub (локальный)
+update-github.bat
+
+# Concordium hackathon: keys and local notes never leave this PC
+concordium-keys/*.export
+.concordium-notes/
+concordium-bridge/node_modules/

@@ -1,0 +1,143 @@
+IBITI Labs Guardian License 1.0
+SPDX identifier: LicenseRef-IBITI-Guardian-1.0
+
+Copyright (c) 2026 Volodymyr Podkorytov (IBITI Labs). All rights reserved, except as granted below.
+
+IBITI Guardian is published so that people can see it, check it, learn from it and help develop it
+together with IBITI Labs. It is not open-source software. Entering it into hackathons, competitions
+and grant programmes is reserved to IBITI Labs. Any commercial use, and publishing or distributing
+it or a modified version, requires written permission. This license does not turn into an
+open-source license on any date.
+
+-----------------------------------------------------------------------------------------------
+
+1. Definitions
+
+"Licensor" means Volodymyr Podkorytov (IBITI Labs), and any successor or assignee of his rights in
+the Software, such as a company he founds for IBITI Labs.
+
+"Software" means all files of the repository https://github.com/VOVAN1980/ibiti-guardian and of
+any copy or fork of it (source code, assets, documentation and other content), except third-party
+code and assets that carry their own license or terms (see section 9), together with any compiled
+form of them (for example an
+APK, an app bundle or an iOS app) and any version of them that the Licensor publishes under this
+license.
+
+"Official Build" means a compiled version of the Software that the Licensor publishes or hands
+out, for example in the repository's Releases or in an app store.
+
+"Derivative" means any modified version of the Software, and any work that contains, is based on,
+or is compiled from the Software or a part of it.
+
+"Competition" means a hackathon, competition, contest, challenge, grant programme, accelerator,
+incubator, award, prize, or any application for funding or investment. Reporting a security
+vulnerability to the Licensor is not a Competition.
+
+"Written permission" means permission from the Licensor in writing; an e-mail from
+info@ibiticoin.com is sufficient.
+
+"You" means the person or organization exercising rights under this license.
+
+2. What you may do, free of charge
+
+Subject to this license, the Licensor grants you a worldwide, non-exclusive, non-transferable,
+non-sublicensable, royalty-free license to:
+
+  a) read, study, audit and review the Software;
+  b) build, run, test and modify the Software privately, on your own devices, to learn how it
+     works, to check its security, or to evaluate whether to work with the Licensor;
+  c) install and use an Official Build for your own personal, non-commercial use, with your own
+     assets and at your own risk;
+  d) report security vulnerabilities to the Licensor (see SECURITY.md) and discuss the Software
+     publicly, quoting short excerpts with attribution;
+  e) contribute to the Software: fork it on GitHub and propose changes to the Licensor's
+     repository (issues, pull requests). Forks may be used only to prepare such contributions;
+  f) when the Licensor has entered the Software into a Competition or applied for a grant or
+     investment with it: read, run and test it as a judge, organizer, reviewer or investor, to
+     assess that entry or application.
+
+These free uses are for personal use, learning, checking and helping only. They do not include any
+Competition, any product or service offered to others, or publishing the Software, a Derivative or
+a build of either anywhere except as a fork for contributions.
+
+3. What requires written permission from the Licensor
+
+  a) Competitions: only the Licensor, or a team that the Licensor joins or authorizes with written
+     permission, may enter the Software, a Derivative, or any project based on IBITI Guardian or
+     presented as using it, into a Competition, or use it to apply for grants, prizes, awards or
+     investment;
+  b) joint development: building products, integrations or research projects with the Licensor
+     beyond contributions under section 2 e);
+  c) any commercial use: offering the Software, a Derivative, or a product or service based on
+     it to others, for a fee or as part of a commercial product or service, including hosted or
+     managed services and white-label or renamed versions;
+  d) publishing, distributing or sublicensing the Software, a Derivative or a build of either,
+     including in app stores, on download sites or as an APK, other than a fork for contributions
+     under section 2 e).
+
+Permissions for Competitions and joint development may be free; commercial licenses are agreed
+case by case. Contact: info@ibiticoin.com.
+
+4. No automatic change of license; the Licensor
+
+This license does not convert into any open-source or other license on any date or event. Only
+the Licensor can decide to offer the Software, or a specific version of it, under other terms.
+The Licensor may publish updated versions of this license; each release of the Software is
+governed by the license text included with it.
+
+This license limits only those who receive the Software from the Licensor. It does not limit the
+Licensor in any way: the Licensor may use, deploy, license, sell and commercialize the Software,
+enter it into Competitions, receive prizes, grants and investment for it, publish specific
+versions or parts under other licenses (for example for a particular event), and grant licenses
+on any terms.
+
+5. Contributions
+
+If you submit a contribution to the Software (code, documentation, tests, translations or other
+material), you confirm that you have the right to do so, and you grant the Licensor a perpetual,
+worldwide, irrevocable, royalty-free license to use, modify and license your contribution under
+any terms, including this license and commercial licenses. A contribution does not give you any
+further rights to the Software.
+
+6. Patents
+
+The Licensor grants you a license under any patents the Licensor owns or controls, to the extent
+they are necessarily infringed by the Software, only for the uses that this license permits. If
+you start a legal claim that the Software infringes a patent, all your rights under this license
+end at once.
+
+7. Names and trademarks
+
+This license grants no rights to the names "IBITI", "IBITI Labs", "IBITI Guardian" or "EPK" or to
+any logo of the Licensor, except to state truthfully where the Software comes from. Nothing may be
+presented as a product of, or as endorsed by, the Licensor without written permission.
+
+8. Termination
+
+If you break this license, your rights under it end automatically. If it is the first time and
+you stop the violation within 30 days after the Licensor notifies you, your rights are restored.
+Sections 5, 10 and 11 survive termination.
+
+9. Third-party components
+
+Third-party code and assets used by the Software (for example Flutter, the packages listed in
+pubspec.yaml, and the sound effects listed in THIRD_PARTY_NOTICES.md) remain under their own
+licenses or terms. This license does not change those licenses or terms and grants no rights to
+those components.
+
+10. No warranty, limitation of liability
+
+The Software is provided "as is", without any warranty, express or implied, including fitness for
+a particular purpose and non-infringement. The Software is experimental: a crypto wallet with an
+AI assistant that can send transactions and place exchange orders. It has not been independently
+audited; software errors, AI mistakes and network failures can lose funds. Nothing in the
+Software is financial advice (see DISCLAIMER.md). To the maximum extent permitted by applicable
+law, the Licensor is not liable for any damages arising from the Software or its use; this does
+not limit liability that cannot be excluded by law, such as liability for intent or gross
+negligence.
+
+11. Governing law
+
+This license is governed by the laws of the Federal Republic of Germany, excluding the United
+Nations Convention on Contracts for the International Sale of Goods (CISG). If any provision is
+held invalid, the remaining provisions stay in effect.

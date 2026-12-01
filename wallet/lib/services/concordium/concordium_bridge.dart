@@ -1,0 +1,459 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:ibiti_guardian/utils/guardian_logger.dart';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ConcordiumBridge — the wallet's link to its Concordium agent.
+//
+// The bridge (repo ibiti-guardian-concordium, folder bridge/) holds the agent's
+// testnet keys, checks Concordium badges, pays other agents over x402 with
+// sponsored fees, keeps the hash-chained audit log and anchors it on chain.
+// The wallet decides WHETHER to pay (AI mode, PIN, limits); the bridge re-checks
+// the limits and refuses on its own when the policy says no.
+//
+// On a phone the bridge is reached over USB: `adb reverse tcp:8787 tcp:8787`.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// 1 CCD = 1,000,000 microCCD.
+const int microCcdPerCcd = 1000000;
+
+String formatCcd(BigInt micro) {
+  final whole = micro ~/ BigInt.from(microCcdPerCcd);
+  final frac = (micro % BigInt.from(microCcdPerCcd)).toInt();
+  if (frac == 0) return '$whole CCD';
+  final digits = frac.toString().padLeft(6, '0').replaceFirst(RegExp(r'0+$'), '');
+  return '$whole.$digits CCD';
+}
+
+/// The five checks a Concordium badge must pass before Guardian deals with an
+/// agent: registered in the trusted registry, active, card at the registered
+/// URL, card bytes match the on-chain hash, card owner = on-chain owner.
+class BadgeVerdict {
+  BadgeVerdict({
+    required this.badge,
+    required this.ok,
+    required this.checks,
+    required this.issues,
+    this.owner,
+    this.agentWallet,
+  });
+
+  final String badge;
+  final bool ok;
+  final Map<String, bool> checks;
+  final List<String> issues;
+  final String? owner;
+  final String? agentWallet;
+
+  int get passed => checks.values.where((v) => v).length;
+
+  factory BadgeVerdict.fromJson(Map<String, dynamic> j) => BadgeVerdict(
+        badge: (j['badge'] ?? '').toString(),
+        ok: j['ok'] == true,
+        checks: {
+          for (final e in ((j['checks'] as Map?) ?? const {}).entries)
+            e.key.toString(): e.value == true,
+        },
+        issues: [for (final i in (j['issues'] as List?) ?? const []) i.toString()],
+        owner: j['owner']?.toString(),
+        agentWallet: j['agentWallet']?.toString(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'badge': badge,
+        'ok': ok,
+        'checks': checks,
+        'issues': issues,
+        'owner': owner,
+        'agentWallet': agentWallet,
+      };
+}
+
+class OwnerProofStatus {
+  OwnerProofStatus({
+    required this.verified,
+    required this.statements,
+    this.at,
+    this.recordUrl,
+    this.pinTxUrl,
+  });
+
+  final bool verified;
+  final List<String> statements;
+  final String? at;
+  final String? recordUrl;
+  final String? pinTxUrl;
+}
+
+class AuditAnchor {
+  AuditAnchor({required this.seq, required this.head, required this.url, this.ts});
+  final int seq;
+  final String head;
+  final String url;
+  final String? ts;
+
+  static AuditAnchor? fromJson(Object? j) {
+    if (j is! Map) return null;
+    return AuditAnchor(
+      seq: (j['seq'] as num?)?.toInt() ?? 0,
+      head: (j['head'] ?? '').toString(),
+      url: (j['url'] ?? '').toString(),
+      ts: j['ts']?.toString(),
+    );
+  }
+}
+
+class ConcordiumStatus {
+  ConcordiumStatus({
+    required this.network,
+    required this.guardianBadge,
+    required this.guardian,
+    required this.oracleBadge,
+    required this.oraclePriceMicroCcd,
+    required this.agentAddress,
+    required this.agentBalanceMicroCcd,
+    required this.agentUrl,
+    required this.spentTodayMicroCcd,
+    required this.ownerAddress,
+    required this.ownerProof,
+    required this.auditEntries,
+    required this.auditIntact,
+    required this.lastAnchor,
+  });
+
+  final String network;
+  final String guardianBadge;
+  final BadgeVerdict? guardian;
+  final String oracleBadge;
+  final BigInt oraclePriceMicroCcd;
+  final String agentAddress;
+
+  /// Null when the bridge could not read it from the node just now.
+  final BigInt? agentBalanceMicroCcd;
+  final String agentUrl;
+
+  /// What the bridge counted as paid today (UTC), including unconfirmed payments.
+  final BigInt? spentTodayMicroCcd;
+  final String ownerAddress;
+  final OwnerProofStatus? ownerProof;
+  final int auditEntries;
+  final bool auditIntact;
+  final AuditAnchor? lastAnchor;
+
+  factory ConcordiumStatus.fromJson(Map<String, dynamic> j) {
+    final g = (j['guardian'] as Map?) ?? const {};
+    final o = (j['oracle'] as Map?) ?? const {};
+    final w = (j['agentWallet'] as Map?) ?? const {};
+    final own = (j['owner'] as Map?) ?? const {};
+    final p = own['proof'] as Map?;
+    final pin = p?['pinned'] as Map?;
+    final a = (j['audit'] as Map?) ?? const {};
+    return ConcordiumStatus(
+      network: (j['network'] ?? '').toString(),
+      guardianBadge: (g['badge'] ?? '').toString(),
+      guardian: g['verdict'] is Map
+          ? BadgeVerdict.fromJson(Map<String, dynamic>.from(g['verdict'] as Map))
+          : null,
+      oracleBadge: (o['badge'] ?? '').toString(),
+      oraclePriceMicroCcd: BigInt.tryParse('${o['price']}') ?? BigInt.zero,
+      agentAddress: (w['address'] ?? '').toString(),
+      agentBalanceMicroCcd: BigInt.tryParse('${w['balanceMicroCcd']}'),
+      agentUrl: (w['url'] ?? '').toString(),
+      spentTodayMicroCcd: BigInt.tryParse('${j['spentTodayMicroCcd']}'),
+      ownerAddress: (own['address'] ?? '').toString(),
+      ownerProof: p == null
+          ? null
+          : OwnerProofStatus(
+              verified: p['verified'] == true,
+              statements: [for (final s in (p['statements'] as List?) ?? const []) s.toString()],
+              at: p['at']?.toString(),
+              recordUrl: pin?['recordUrl']?.toString(),
+              pinTxUrl: pin?['tx']?.toString(),
+            ),
+      auditEntries: (a['entries'] as num?)?.toInt() ?? 0,
+      auditIntact: a['intact'] == true,
+      lastAnchor: AuditAnchor.fromJson(a['lastAnchor']),
+    );
+  }
+}
+
+/// One entry of the agent's hash-chained audit log.
+class AgentAuditEntry {
+  AgentAuditEntry({
+    required this.seq,
+    required this.ts,
+    required this.type,
+    required this.details,
+    required this.hash,
+  });
+
+  final int seq;
+  final String ts;
+  final String type;
+  final Map<String, dynamic> details;
+  final String hash;
+
+  factory AgentAuditEntry.fromJson(Map<String, dynamic> j) => AgentAuditEntry(
+        seq: (j['seq'] as num?)?.toInt() ?? 0,
+        ts: (j['ts'] ?? '').toString(),
+        type: (j['type'] ?? '').toString(),
+        details: Map<String, dynamic>.from((j['details'] as Map?) ?? const {}),
+        hash: (j['hash'] ?? '').toString(),
+      );
+}
+
+class AgentAudit {
+  AgentAudit({required this.entries, required this.anchors, required this.intact});
+  final List<AgentAuditEntry> entries;
+  final List<AuditAnchor> anchors;
+  final bool intact;
+}
+
+/// The wallet's policy decision sent with a paid call; the bridge re-checks it.
+class AgentPaymentPolicyDecision {
+  const AgentPaymentPolicyDecision({
+    required this.mode,
+    required this.pinRequired,
+    required this.pinConfirmed,
+    required this.maxPerPaymentMicroCcd,
+    required this.dailyLimitMicroCcd,
+    required this.confirmedPriceMicroCcd,
+  });
+
+  /// advisor | manual | autonomous
+  final String mode;
+  final bool pinRequired;
+  final bool pinConfirmed;
+  final BigInt maxPerPaymentMicroCcd;
+  final BigInt dailyLimitMicroCcd;
+
+  /// The price the owner (or the autonomous policy) approved: the bridge pays
+  /// nothing above it.
+  final BigInt confirmedPriceMicroCcd;
+
+  Map<String, dynamic> toJson() => {
+        'mode': mode,
+        'pinRequired': pinRequired,
+        'pinConfirmed': pinConfirmed,
+        'maxPerPaymentMicroCcd': maxPerPaymentMicroCcd.toString(),
+        'dailyLimitMicroCcd': dailyLimitMicroCcd.toString(),
+        'confirmedPriceMicroCcd': confirmedPriceMicroCcd.toString(),
+      };
+}
+
+class RiskReadingResult {
+  RiskReadingResult({
+    required this.paid,
+    this.refusedReason,
+    this.reading,
+    this.amountMicroCcd,
+    this.txHash,
+    this.txUrl,
+  });
+
+  final bool paid;
+  final String? refusedReason;
+  final Map<String, dynamic>? reading;
+  final BigInt? amountMicroCcd;
+  final String? txHash;
+  final String? txUrl;
+}
+
+class ConcordiumBridgeException implements Exception {
+  ConcordiumBridgeException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// The request may have reached the bridge: for a payment the outcome is unknown.
+class ConcordiumBridgeTimeout extends ConcordiumBridgeException {
+  ConcordiumBridgeTimeout(super.message);
+}
+
+class ConcordiumBridge {
+  ConcordiumBridge._();
+  static final ConcordiumBridge instance = ConcordiumBridge._();
+  static const _log = GuardianLogger('Concordium');
+
+  /// Override with --dart-define=CONCORDIUM_BRIDGE=http://host:port
+  static const String baseUrl = String.fromEnvironment(
+    'CONCORDIUM_BRIDGE',
+    defaultValue: 'http://127.0.0.1:8787',
+  );
+
+  /// Pairs this build with the owner's bridge (bridge/data/app-token.txt):
+  /// --dart-define=CONCORDIUM_BRIDGE_TOKEN=...
+  static const String _token = String.fromEnvironment('CONCORDIUM_BRIDGE_TOKEN');
+
+  static Map<String, String> get _headers => {
+        if (_token.isNotEmpty) 'X-Guardian-Token': _token,
+      };
+
+  /// Tests replace the transport.
+  http.Client client = http.Client();
+
+  static const _timeout = Duration(seconds: 20);
+
+  /// A paid call waits for the payment to settle on chain.
+  static const _payTimeout = Duration(seconds: 90);
+
+  Future<Map<String, dynamic>> _get(String path) async {
+    final http.Response res;
+    try {
+      res = await client.get(Uri.parse('$baseUrl$path'), headers: _headers).timeout(_timeout);
+    } catch (e) {
+      _log.w('GET $path failed: $e');
+      throw ConcordiumBridgeException(
+          'The Concordium bridge is not reachable at $baseUrl.');
+    }
+    return _decode(res, path);
+  }
+
+  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body,
+      {Duration timeout = _timeout,
+      bool allowRefusal = false,
+      bool moneyMoves = false}) async {
+    final j = await _postAny(path, body,
+        timeout: timeout, allowRefusal: allowRefusal, moneyMoves: moneyMoves);
+    if (j is Map) return Map<String, dynamic>.from(j);
+    throw ConcordiumBridgeException('Unexpected answer from the bridge on $path.');
+  }
+
+  /// POST whose answer may also be JSON null (nothing to anchor).
+  /// [moneyMoves]: a payment. Once the request may have left, a lost answer
+  /// means "outcome unknown", never "not paid"; only a refused connection
+  /// (nothing was sent) is a plain "not reachable".
+  Future<Object?> _postAny(String path, Map<String, dynamic> body,
+      {Duration timeout = _timeout,
+      bool allowRefusal = false,
+      bool moneyMoves = false}) async {
+    final http.Response res;
+    try {
+      res = await client
+          .post(Uri.parse('$baseUrl$path'),
+              headers: {..._headers, 'Content-Type': 'application/json'},
+              body: jsonEncode(body))
+          .timeout(timeout);
+    } on TimeoutException {
+      throw ConcordiumBridgeTimeout(
+          'The Concordium bridge did not answer in time. Check the audit log '
+          'before trying again.');
+    } catch (e) {
+      _log.w('POST $path failed: $e');
+      final refused = '$e'.toLowerCase().contains('connection refused');
+      if (moneyMoves && !refused) {
+        throw ConcordiumBridgeTimeout(
+            'The connection to the Concordium bridge broke during the payment. '
+            'Check the audit log before trying again.');
+      }
+      throw ConcordiumBridgeException(
+          'The Concordium bridge is not reachable at $baseUrl.');
+    }
+    if (res.statusCode != 200 && !(allowRefusal && res.statusCode == 403)) {
+      throw ConcordiumBridgeException(_statusMessage(res.statusCode, path));
+    }
+    return _parse(res.body, path);
+  }
+
+  static String _statusMessage(int code, String path) => code == 401
+      ? 'The Concordium bridge does not know this app: build it with the '
+          'bridge\'s app token (bridge/data/app-token.txt).'
+      : 'The Concordium bridge answered $code on $path.';
+
+  Map<String, dynamic> _decode(http.Response res, String path) {
+    if (res.statusCode != 200) {
+      throw ConcordiumBridgeException(_statusMessage(res.statusCode, path));
+    }
+    final j = _parse(res.body, path);
+    if (j is Map) return Map<String, dynamic>.from(j);
+    throw ConcordiumBridgeException('Unexpected answer from the bridge on $path.');
+  }
+
+  Object? _parse(String body, String path) {
+    try {
+      return jsonDecode(body);
+    } catch (_) {
+      throw ConcordiumBridgeException('Unexpected answer from the bridge on $path.');
+    }
+  }
+
+  Future<ConcordiumStatus> status() async =>
+      ConcordiumStatus.fromJson(await _get('/status'));
+
+  /// Checks a Concordium badge against the CIS-8004 registry (five checks).
+  Future<BadgeVerdict> checkBadge(String badge) async =>
+      BadgeVerdict.fromJson(await _post('/badge/check', {'badge': badge.trim()}));
+
+  /// Buys one risk reading of an EVM wallet request from the IBITI Risk Oracle.
+  /// [request] is an EIP-1193 request: {method, params, chainId}.
+  Future<RiskReadingResult> buyRiskReading(
+    Map<String, dynamic> request,
+    AgentPaymentPolicyDecision policy,
+  ) async {
+    final j = await _post(
+      '/pay/risk-reading',
+      {'request': request, 'policy': policy.toJson()},
+      timeout: _payTimeout,
+      allowRefusal: true,
+      moneyMoves: true,
+    );
+    if (j['refused'] == true) {
+      return RiskReadingResult(paid: false, refusedReason: j['reason']?.toString());
+    }
+    final pay = (j['payment'] as Map?) ?? const {};
+    final tx = pay['tx']?.toString();
+    if (tx == null || tx.isEmpty) {
+      // The bridge never answers a paid call without a settlement; treat it as refused.
+      return RiskReadingResult(paid: false, refusedReason: 'no settlement proof');
+    }
+    return RiskReadingResult(
+      paid: true,
+      reading: j['reading'] is Map ? Map<String, dynamic>.from(j['reading'] as Map) : null,
+      amountMicroCcd: BigInt.tryParse('${pay['amountMicroCcd']}'),
+      txHash: tx,
+      txUrl: pay['url']?.toString(),
+    );
+  }
+
+  Future<AgentAudit> audit() async {
+    final j = await _get('/audit');
+    return AgentAudit(
+      entries: [
+        for (final e in (j['entries'] as List?) ?? const [])
+          if (e is Map) AgentAuditEntry.fromJson(Map<String, dynamic>.from(e)),
+      ],
+      anchors: [
+        for (final a in (j['anchors'] as List?) ?? const [])
+          if (AuditAnchor.fromJson(a) case final anchor?) anchor,
+      ],
+      intact: j['intact'] == true,
+    );
+  }
+
+  /// Anchors the current audit-log head on chain (RegisterData).
+  /// Records a payment the wallet refused on its own (mode, PIN declined, over a limit, EPK paused)
+  /// in the bridge's hash-chained audit log. Best effort: never throws.
+  Future<void> reportRefusal({
+    required String reason,
+    required String mode,
+    BigInt? priceMicroCcd,
+  }) async {
+    try {
+      await _postAny('/audit/refusal', {
+        'service': 'risk-reading',
+        'reason': reason,
+        'mode': mode,
+        if (priceMicroCcd != null) 'priceMicroCcd': priceMicroCcd.toString(),
+      });
+    } catch (e) {
+      _log.w('refusal not recorded: $e');
+    }
+  }
+
+  /// Null when there is nothing new to anchor.
+  Future<AuditAnchor?> anchor() async =>
+      AuditAnchor.fromJson(await _postAny('/audit/anchor', const {}, timeout: _payTimeout));
+}
