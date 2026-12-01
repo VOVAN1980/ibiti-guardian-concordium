@@ -1,6 +1,8 @@
 # IBITI Guardian — an accountable wallet agent on Concordium
 
-**Your agent. Your rules.**
+[![Watch the 2:45 demo: my AI pays other AIs, but I set the limits](docs/video-thumbnail.jpg)](https://youtu.be/tYzeJUziJhE)
+
+**Your agent. Your rules.** ▶ [Watch the demo (2:45)](https://youtu.be/tYzeJUziJhE)
 
 IBITI Guardian is a non-custodial crypto wallet with a voice and text AI assistant. The assistant acts only
 inside the owner's policy: three modes (Advisor, Manual, Autonomous), a PIN, per-payment and daily limits.
