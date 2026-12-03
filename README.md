@@ -1,8 +1,8 @@
 # IBITI Guardian — an accountable wallet agent on Concordium
 
-[![Watch the 2:45 demo: my AI pays other AIs, but I set the limits](docs/video-thumbnail.jpg)](https://youtu.be/tYzeJUziJhE)
+[![Watch the 2:58 demo: my AI pays other AIs, but I set the limits](docs/video-thumbnail.jpg)](https://youtu.be/XI9-5CO8b1s)
 
-**Your agent. Your rules.** ▶ [Watch the demo (2:45)](https://youtu.be/tYzeJUziJhE)
+**Your agent. Your rules.** ▶ [Watch the demo (2:58)](https://youtu.be/XI9-5CO8b1s)
 
 IBITI Guardian is a non-custodial crypto wallet with a voice and text AI assistant. The assistant acts only
 inside the owner's policy: three modes (Advisor, Manual, Autonomous), a PIN, per-payment and daily limits.
@@ -35,7 +35,7 @@ This project makes that agent **accountable on Concordium**:
   hash-chained audit log. Its head is anchored on Concordium (`RegisterData`). Change one line and it no
   longer matches the chain.
 
-**Video (2:45): [youtu.be/tYzeJUziJhE](https://youtu.be/tYzeJUziJhE)** · **Slides: [PDF, 10 pages](docs/IBITI-Guardian-Concordium-slides.pdf)** · Status: **Concordium testnet**.
+**Video (2:58): [youtu.be/XI9-5CO8b1s](https://youtu.be/XI9-5CO8b1s)** · **Slides: [PDF, 10 pages](docs/IBITI-Guardian-Concordium-slides.pdf)** · Status: **Concordium testnet**.
 
 ## Check it in one minute (nothing to install)
 

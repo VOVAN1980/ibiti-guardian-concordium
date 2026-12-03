@@ -7,7 +7,7 @@
 <p align="center"><b>A non-custodial crypto wallet with a voice and text AI assistant that acts only inside the owner's rules.</b></p>
 
 <p align="center">
-  <a href="https://youtu.be/tYzeJUziJhE"><img src="https://img.shields.io/badge/demo-video-red?style=for-the-badge&logo=youtube" alt="Demo video"></a>
+  <a href="https://youtu.be/XI9-5CO8b1s"><img src="https://img.shields.io/badge/demo-video-red?style=for-the-badge&logo=youtube" alt="Demo video"></a>
   <a href="../README.md"><img src="https://img.shields.io/badge/project-README-blue?style=for-the-badge&logo=github" alt="Project README"></a>
   <a href="LICENSING.md"><img src="https://img.shields.io/badge/license-source--available-orange?style=for-the-badge" alt="License: IBITI Labs Guardian License 1.0"></a>
 </p>
