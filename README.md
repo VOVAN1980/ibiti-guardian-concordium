@@ -33,7 +33,7 @@ This project makes that agent **accountable on Concordium**:
   hash-chained audit log. Its head is anchored on Concordium (`RegisterData`). Change one line and it no
   longer matches the chain.
 
-**Video (2:45): [youtu.be/tYzeJUziJhE](https://youtu.be/tYzeJUziJhE)** · Status: **Concordium testnet**.
+**Video (2:45): [youtu.be/tYzeJUziJhE](https://youtu.be/tYzeJUziJhE)** · **Slides: [PDF, 9 pages](docs/IBITI-Guardian-Concordium-slides.pdf)** · Status: **Concordium testnet**.
 
 ## Check it in one minute (nothing to install)
 
