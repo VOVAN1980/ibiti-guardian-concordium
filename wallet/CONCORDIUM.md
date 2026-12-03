@@ -11,10 +11,10 @@ New code:
 | File | What it does |
 | --- | --- |
 | `lib/services/concordium/concordium_bridge.dart` | Client of the bridge: status, badge checks, paid risk readings, audit log, anchor, wallet-side refusals |
-| `lib/services/concordium/agent_payment_policy.dart` | The agent payment limits (per payment, per day); raising a limit needs the PIN |
+| `lib/services/concordium/agent_payment_policy.dart` | The agent payment rules: the asset (CCD or the EUDemo stablecoin), per-payment and daily limits for each asset, and the list of allowed agents. Raising a limit or allowing an agent needs the PIN |
 | `lib/services/concordium/concordium_agent_tools.dart` | Assistant tools `check_agent_badge`, `get_concordium_agent`, `buy_risk_reading` |
 | `lib/screens/concordium/concordium_trust_screen.dart` | Security → Concordium Trust, including «Link my wallet address»: the PIN, then two signatures by the wallet's own EVM key, and the bridge links the address to the agent (CIS-8) |
-| `test/services/concordium/*`, `test/screens/concordium/*` | 36 tests: the gate per AI mode, the paid path, the bridge client, the EVM link, the screen |
+| `test/services/concordium/*`, `test/screens/concordium/*` | 48 tests: the gate per AI mode, allowed agents, EUDemo limits, the paid path in CCD and EUDemo, the bridge client, the EVM link, the screen |
 
 Changed code:
 
@@ -23,8 +23,8 @@ Changed code:
   - Advisor: advice only.
   - Manual: card + PIN for every payment.
   - Autonomous: pays by itself within the limits, unless the owner keeps PIN confirmation on.
-  - In every mode it is blocked over a limit, without the permission, with expired AI permissions, during an
-    emergency pause, or with an unknown price.
+  - In every mode it is blocked over a limit of the payment's asset, for an agent not on the allowed list,
+    without the permission, with expired AI permissions, during an emergency pause, or with an unknown price.
 - **`lib/services/security/ai_control_service.dart`**, **`lib/screens/security/ai_control_screen.dart`** —
   the new AI permission «Pay verified AI agents».
 - **`lib/services/assistant/openai_chat_service.dart`** — the tools are offered to the model, with these guards:

@@ -8,11 +8,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import type { Server } from 'node:http';
-import { balanceOf, loadAccount } from './chain.js';
+import { balanceOf, loadAccount, tokenBalanceOf } from './chain.js';
 import { DATA_DIR, explorerAccount } from './config.js';
 import { anchor, anchors, entries, record, verifyChain } from './audit.js';
 import { loadState } from './registry.js';
-import { RISK_READING_PRICE, facilitatorApp, jsonErrors, oracleApp, payAndCall, verifyBadge } from './x402.js';
+import { PRICES, RISK_READING_PRICE, facilitatorApp, isPayAsset, jsonErrors, oracleApp, payAndCall, verifyBadge, type PayAsset } from './x402.js';
 import { PROVE_PAGE, currentProof, newRequest, verifyPresentation } from './owner-proof.js';
 import { EVM_NAMESPACE, complete as completeEvmLink, currentLink, keyMessage, linkUrls, prepare as prepareEvmLink } from './evm-link.js';
 
@@ -20,9 +20,17 @@ const BRIDGE_PORT = Number(process.env.BRIDGE_PORT ?? 8787);
 const FACILITATOR_PORT = Number(process.env.FACILITATOR_PORT ?? 8790);
 const ORACLE_PORT = Number(process.env.ORACLE_PORT ?? 8791);
 
-/** Hard caps the bridge enforces on top of the app's own policy (microCCD). */
-const HARD_MAX_PER_PAYMENT = BigInt(process.env.HARD_MAX_PER_PAYMENT ?? '5000000'); // 5 CCD
-const HARD_DAILY_CAP = BigInt(process.env.HARD_DAILY_CAP ?? '20000000'); // 20 CCD
+/** Hard caps the bridge enforces on top of the app's own policy, per asset (millionths). */
+const HARD_CAPS: Record<PayAsset, { perPayment: bigint; daily: bigint }> = {
+  CCD: {
+    perPayment: BigInt(process.env.HARD_MAX_PER_PAYMENT ?? '5000000'), // 5 CCD
+    daily: BigInt(process.env.HARD_DAILY_CAP ?? '20000000'), // 20 CCD
+  },
+  EUDemo: {
+    perPayment: BigInt(process.env.HARD_MAX_PER_PAYMENT_EUDEMO ?? '1000000'), // 1 EUDemo
+    daily: BigInt(process.env.HARD_DAILY_CAP_EUDEMO ?? '5000000'), // 5 EUDemo
+  },
+};
 
 const owner = loadAccount('owner');
 const agent = loadAccount('agent');
@@ -88,12 +96,16 @@ app.use((q, r, next) => {
 });
 app.use(express.json({ limit: '32kb' }));
 
-/** What the agent paid today (UTC), including payments whose outcome is not confirmed yet. */
-function spentToday(): bigint {
+/**
+ * What the agent paid today (UTC) in one asset, including payments whose outcome is not confirmed yet.
+ * Entries written before the stablecoin was added carry only amountMicroCcd: they are CCD.
+ */
+function spentToday(asset: PayAsset = 'CCD'): bigint {
   const day = new Date().toISOString().slice(0, 10);
   return entries()
     .filter((e) => (e.type === 'payment' || e.type === 'payment_unconfirmed') && e.ts.startsWith(day))
-    .reduce((s, e) => s + BigInt(String(e.details.amountMicroCcd ?? '0')), 0n);
+    .filter((e) => String(e.details.asset ?? 'CCD') === asset)
+    .reduce((s, e) => s + BigInt(String(e.details.amount ?? e.details.amountMicroCcd ?? '0')), 0n);
 }
 
 app.get('/status', async (_q, r) => {
@@ -102,14 +114,16 @@ app.get('/status', async (_q, r) => {
   r.json({
     network: 'Concordium testnet',
     guardian: { badge: guardianBadge(), verdict: guardianBadge() ? await verifyBadge(guardianBadge()) : null },
-    oracle: { badge: oracleBadge(), price: RISK_READING_PRICE },
+    oracle: { badge: oracleBadge(), price: RISK_READING_PRICE, prices: PRICES },
     // A node hiccup must not take the whole status down: the balance is then unknown (null).
     agentWallet: {
       address: agent.address.address,
       balanceMicroCcd: await balanceOf(agent.address).then((b) => b.toString(), () => null),
+      tokens: { EUDemo: await tokenBalanceOf(agent.address, 'EUDemo').then((b) => b.toString(), () => null) },
       url: explorerAccount(agent.address.address),
     },
-    spentTodayMicroCcd: spentToday().toString(),
+    spentTodayMicroCcd: spentToday('CCD').toString(),
+    spentToday: { CCD: spentToday('CCD').toString(), EUDemo: spentToday('EUDemo').toString() },
     evmLink: (() => {
       const l = currentLink();
       return l ? { address: l.address, namespace: l.namespace, register: linkUrls(l).register, reference: linkUrls(l).reference } : null;
@@ -155,43 +169,62 @@ function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
 app.post('/pay/risk-reading', (q, r) =>
   oneAtATime(async () => {
     const { request, policy } = q.body ?? {};
-    const price = BigInt(RISK_READING_PRICE);
-    // An amount that is not a whole microCCD number counts as zero: nothing fits, nothing is paid.
+    // The asset the owner chose to pay agents with. Older wallet builds send none: CCD.
+    const asset: PayAsset | null = policy?.asset === undefined ? 'CCD' : isPayAsset(policy.asset) ? policy.asset : null;
+    const price = BigInt(PRICES[asset ?? 'CCD']);
+    // An amount that is not a whole number (millionths) counts as zero: nothing fits, nothing is paid.
     const amount = (v: unknown, fallback: bigint) => {
       if (v === undefined || v === null) return fallback;
       return /^\d{1,20}$/.test(String(v)) ? BigInt(String(v)) : 0n;
     };
-    const maxPer = amount(policy?.maxPerPaymentMicroCcd, HARD_MAX_PER_PAYMENT);
-    const daily = amount(policy?.dailyLimitMicroCcd, HARD_DAILY_CAP);
-    const confirmed = amount(policy?.confirmedPriceMicroCcd, 0n);
+    const caps = HARD_CAPS[asset ?? 'CCD'];
+    const maxPer = amount(policy?.maxPerPayment ?? policy?.maxPerPaymentMicroCcd, caps.perPayment);
+    const daily = amount(policy?.dailyLimit ?? policy?.dailyLimitMicroCcd, caps.daily);
+    const confirmed = amount(policy?.confirmedPrice ?? policy?.confirmedPriceMicroCcd, 0n);
     // The wallet's AI modes: advisor (only advises), manual (every payment confirmed with the PIN),
     // autonomous (pays by itself within the limits, unless the owner keeps the PIN on).
     const mode = String(policy?.mode ?? '');
     const pinConfirmed = policy?.pinConfirmed === true;
     const refuse = (reason: string) => {
-      record(guardianBadge(), 'payment_refused', { service: 'risk-reading', reason, priceMicroCcd: price.toString(), mode });
+      record(guardianBadge(), 'payment_refused', {
+        service: 'risk-reading',
+        reason,
+        asset: asset ?? String(policy?.asset ?? '').slice(0, 16),
+        price: price.toString(),
+        ...(asset === 'CCD' ? { priceMicroCcd: price.toString() } : {}),
+        mode,
+      });
       r.status(403).json({ refused: true, reason });
     };
 
+    if (!asset) return refuse('the wallet asked to pay with an asset this bridge does not support');
     if (!['advisor', 'manual', 'autonomous'].includes(mode)) return refuse('no wallet policy was sent');
     if (mode === 'advisor') return refuse('Advisor mode: the agent may suggest, not pay');
     if (mode === 'manual' && !pinConfirmed) return refuse('Manual mode: the owner has not confirmed with the PIN');
     if (mode === 'autonomous' && policy?.pinRequired !== false && !pinConfirmed) {
       return refuse('the owner asked to confirm every AI payment with the PIN');
     }
+    // The owner's list of agents the AI may pay ("recipients" of a Protocol-Level Lock). No list, no payment.
+    const allowed: string[] = Array.isArray(policy?.allowedAgents) ? policy.allowedAgents.map((b: unknown) => String(b)) : [];
+    if (!allowed.includes(oracleBadge())) return refuse("the oracle is not on the owner's list of allowed agents");
     if (price > confirmed) return refuse('the price is above what the wallet confirmed');
-    if (price > maxPer || price > HARD_MAX_PER_PAYMENT) return refuse('price is above the per-payment limit');
-    const spent = spentToday();
-    if (spent + price > daily || spent + price > HARD_DAILY_CAP) return refuse('daily limit reached');
+    if (price > maxPer || price > caps.perPayment) return refuse('price is above the per-payment limit');
+    const spent = spentToday(asset);
+    if (spent + price > daily || spent + price > caps.daily) return refuse('daily limit reached');
 
     const v = await verifyBadge(oracleBadge());
     record(guardianBadge(), 'badge_check', { counterparty: oracleBadge(), ok: v.ok, checks: v.checks, issues: v.issues.slice(0, 5) });
     if (!v.ok || !v.agentWallet) return refuse('the oracle does not carry a valid Concordium badge');
 
-    record(guardianBadge(), 'policy_decision', { service: 'risk-reading', allowed: true, mode, priceMicroCcd: price.toString() });
+    // CCD entries keep amountMicroCcd so logs and tools written before the stablecoin still read them.
+    const amounts = { asset, amount: price.toString(), ...(asset === 'CCD' ? { amountMicroCcd: price.toString() } : {}) };
+    record(guardianBadge(), 'policy_decision', {
+      service: 'risk-reading', allowed: true, mode, asset, price: price.toString(),
+      ...(asset === 'CCD' ? { priceMicroCcd: price.toString() } : {}),
+    });
     let paid;
     try {
-      paid = await payAndCall(agent, guardianBadge(), `http://127.0.0.1:${ORACLE_PORT}/risk-reading`, { request }, price.toString(), v.agentWallet);
+      paid = await payAndCall(agent, guardianBadge(), `http://127.0.0.1:${ORACLE_PORT}/risk-reading`, { request }, price.toString(), v.agentWallet, asset);
     } catch (e) {
       return refuse(`payment not made: ${(e as Error).message.slice(0, 200)}`);
     }
@@ -204,7 +237,7 @@ app.post('/pay/risk-reading', (q, r) =>
         record(guardianBadge(), 'payment_unconfirmed', {
           service: 'risk-reading',
           counterparty: oracleBadge(),
-          amountMicroCcd: price.toString(),
+          ...amounts,
           tx: paid.txHash,
         });
       }
@@ -215,11 +248,11 @@ app.post('/pay/risk-reading', (q, r) =>
     record(guardianBadge(), 'payment', {
       service: 'risk-reading',
       counterparty: oracleBadge(),
-      amountMicroCcd: price.toString(),
+      ...amounts,
       tx: paid.txHash,
       result: { risk: paid.data?.risk, headline: paid.data?.headline },
     });
-    r.json({ reading: paid.data, payment: { amountMicroCcd: price.toString(), tx: paid.txHash, url: paid.txUrl } });
+    r.json({ reading: paid.data, payment: { ...amounts, tx: paid.txHash, url: paid.txUrl } });
   }),
 );
 
@@ -230,12 +263,42 @@ app.post('/pay/risk-reading', (q, r) =>
 app.post('/audit/refusal', (q, r) => {
   const b = q.body ?? {};
   const text = (v: unknown, n: number) => String(v ?? '').slice(0, n);
-  const price = /^\d{1,20}$/.test(String(b.priceMicroCcd ?? '')) ? String(b.priceMicroCcd) : null;
+  const asset: PayAsset = isPayAsset(b.asset) ? b.asset : 'CCD';
+  const raw = String(b.price ?? b.priceMicroCcd ?? '');
+  const price = /^\d{1,20}$/.test(raw) ? raw : null;
   const e = record(guardianBadge(), 'payment_refused', {
     service: text(b.service, 40) || 'risk-reading',
     reason: text(b.reason, 300),
     mode: text(b.mode, 20),
-    priceMicroCcd: price,
+    asset,
+    price,
+    ...(asset === 'CCD' ? { priceMicroCcd: price } : {}),
+    by: 'wallet',
+  });
+  r.json({ seq: e.seq });
+});
+
+/**
+ * The owner changed the agent payment rules in the wallet: an agent allowed or removed, or the limits
+ * changed. The change goes into the same hash-chained log as the payments it governs.
+ */
+const POLICY_CHANGES = new Set(['agent_allowed', 'agent_removed', 'limits_changed', 'asset_changed']);
+app.post('/audit/policy', (q, r) => {
+  const b = q.body ?? {};
+  const change = String(b.change ?? '');
+  if (!POLICY_CHANGES.has(change)) return r.status(400).json({ error: 'unknown policy change' });
+  const badge = String(b.badge ?? '').trim();
+  if (badge && !/^[A-Za-z0-9]{1,64}$/.test(badge)) return r.status(400).json({ error: 'not a badge id' });
+  const num = (v: unknown) => (/^\d{1,20}$/.test(String(v ?? '')) ? String(v) : undefined);
+  const asset = isPayAsset(b.asset) ? b.asset : undefined;
+  const limits = b.limits && typeof b.limits === 'object'
+    ? { perPayment: num(b.limits.perPayment ?? b.limits.perPaymentMicroCcd), daily: num(b.limits.daily ?? b.limits.dailyMicroCcd) }
+    : undefined;
+  const e = record(guardianBadge(), 'policy_change', {
+    change,
+    ...(badge ? { badge } : {}),
+    ...(asset ? { asset } : {}),
+    ...(limits ? { limits } : {}),
     by: 'wallet',
   });
   r.json({ seq: e.seq });

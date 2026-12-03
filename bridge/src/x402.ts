@@ -25,8 +25,22 @@ import { analyze } from '../vendor/guardian-analyzer/index.js';
 export const NET = CONCORDIUM_TESTNET_CAIP2;
 const [grpcHost, grpcPort] = parseGrpcUrl(getConcordiumGrpcUrl(NET));
 
-/** Price of one risk reading, in microCCD (1 CCD = 1,000,000). */
-export const RISK_READING_PRICE = '1000000';
+/**
+ * What the agent may pay with: native CCD, or EUDemo, Concordium's allow-listed test euro stablecoin
+ * (a protocol-level token). Both use 6 decimals, so amounts are in millionths of the asset.
+ */
+export type PayAsset = 'CCD' | 'EUDemo';
+export const PAY_ASSETS: readonly PayAsset[] = ['CCD', 'EUDemo'];
+export const isPayAsset = (a: unknown): a is PayAsset => PAY_ASSETS.includes(a as PayAsset);
+
+/** Price of one risk reading per asset, in millionths: 1 CCD, or 0.10 EUDemo. */
+export const PRICES: Record<PayAsset, string> = { CCD: '1000000', EUDemo: '100000' };
+
+/** Price of one risk reading in microCCD (kept for older wallet builds). */
+export const RISK_READING_PRICE = PRICES.CCD;
+
+/** The asset a payment requirement names: CCD may come as "" or "CCD". */
+const assetOf = (a: unknown): string => (String(a ?? '').trim() === '' ? 'CCD' : String(a).trim()).toUpperCase();
 
 /**
  * The facilitator and the oracle serve local programs only: a request a browser sends (it carries
@@ -212,7 +226,13 @@ export function oracleApp(oracle: LoadedAccount, facilitatorUrl: string) {
     paymentMiddleware(
       {
         'POST /risk-reading': {
-          accepts: [{ scheme: 'exact', network: NET, payTo: oracle.address.address, price: { amount: RISK_READING_PRICE, asset: 'CCD' } }],
+          // The buyer pays either 1 CCD or 0.10 EUDemo (the stablecoin), whichever its owner chose.
+          accepts: PAY_ASSETS.map((asset) => ({
+            scheme: 'exact',
+            network: NET,
+            payTo: oracle.address.address,
+            price: { amount: PRICES[asset], asset },
+          })),
           description: 'Plain-language risk reading of one wallet request',
           mimeType: 'application/json',
         },
@@ -242,32 +262,44 @@ export interface PaidCall {
   data: any;
   txHash?: string;
   txUrl?: string;
-  priceMicroCcd: string;
+  asset: PayAsset;
+  /** The price paid, in millionths of the asset. */
+  amount: string;
 }
 
-/** Pays one x402 call from the agent wallet, never above maxMicroCcd. */
+/** Pays one x402 call from the agent wallet in the given asset, never above maxAmount (millionths). */
 export async function payAndCall(
   agent: LoadedAccount,
   badge: string,
   url: string,
   body: unknown,
-  maxMicroCcd: string,
+  maxAmount: string,
   payTo: string,
+  asset: PayAsset = 'CCD',
 ): Promise<PaidCall> {
   const client = new x402Client().setSpendControls({
     maxAmountPerPayment: false,
-    allowedAssets: [{ network: 'ccd:*' as any, asset: 'CCD', maxAmountPerPayment: maxMicroCcd }],
+    allowedAssets: [{ network: 'ccd:*' as any, asset, maxAmountPerPayment: maxAmount }],
   } as any);
   client.register('ccd:*' as any, new ClientScheme({
     accountAddress: AccountAddress.fromBase58(agent.address.address),
     signer: buildBasicAccountSigner(agent.signKeyHex),
   }) as any);
-  // Pay only the wallet of the badge we verified, whatever the server asks for.
-  client.onBeforePaymentCreation(async (ctx: any) =>
-    bare(String(ctx?.selectedRequirements?.payTo ?? '')) === bare(payTo)
-      ? undefined
-      : { abort: true, reason: 'the service asked to be paid to a wallet other than its badge wallet' },
-  );
+  // Pay only the wallet of the badge we verified, only in the asset the owner chose, never above the cap.
+  client.onBeforePaymentCreation(async (ctx: any) => {
+    const req = ctx?.selectedRequirements ?? {};
+    if (bare(String(req.payTo ?? '')) !== bare(payTo)) {
+      return { abort: true, reason: 'the service asked to be paid to a wallet other than its badge wallet' };
+    }
+    if (assetOf(req.asset) !== asset.toUpperCase()) {
+      return { abort: true, reason: `the service asked for ${assetOf(req.asset)}, the owner chose ${asset}` };
+    }
+    const amount = String(req.amount ?? req.maxAmountRequired ?? '');
+    if (!/^\d{1,20}$/.test(amount) || BigInt(amount) > BigInt(maxAmount)) {
+      return { abort: true, reason: 'the service asked for more than the confirmed price' };
+    }
+    return undefined;
+  });
   const pay = wrapFetchWithPayment(fetch, client as any);
   const res = await pay(url, {
     method: 'POST',
@@ -282,6 +314,7 @@ export async function payAndCall(
     data: await res.json().catch(() => null),
     txHash,
     txUrl: txHash ? getExplorerTxUrl(NET, txHash) : undefined,
-    priceMicroCcd: RISK_READING_PRICE,
+    asset,
+    amount: PRICES[asset],
   };
 }

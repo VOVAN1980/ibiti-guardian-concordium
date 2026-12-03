@@ -74,7 +74,8 @@ class ConcordiumAgentTools {
         'description':
             'MONEY ACTION. Pay the IBITI Risk Oracle, a registered and verified AI agent on Concordium, '
                 'for a risk reading of an EVM wallet request (a transaction the user is about to sign). '
-                'Payment: a small CCD amount per reading, fees paid by a sponsor (x402). Guardian checks '
+                'Payment: a small amount per reading in the asset the owner chose (CCD, or EUDemo, '
+                'Concordium\'s test euro stablecoin), fees paid by a sponsor (x402). Guardian checks '
                 'the oracle\'s badge first and pays only within the owner\'s agent payment limits and AI '
                 'mode. Use when the user asks to have a transaction or contract call checked by the '
                 'risk oracle / another agent: "проверь эту транзакцию у оракула", "купи оценку риска". '
@@ -145,6 +146,8 @@ class ConcordiumAgentTools {
     final policy = AgentPaymentPolicy.instance;
     await policy.ensureLoaded();
     final s = await ConcordiumBridge.instance.status();
+    await policy.seedIfUnset(s.oracleBadge, 'IBITI Risk Oracle');
+    final expiry = AiControlService.instance.settings.permissionsExpiry;
     return {
       'network': s.network,
       'guardian_agent': {
@@ -162,13 +165,28 @@ class ConcordiumAgentTools {
       'agent_wallet': {
         'address': s.agentAddress,
         'balance': s.agentBalanceMicroCcd == null ? 'unknown right now' : formatCcd(s.agentBalanceMicroCcd!),
+        for (final e in s.agentTokens.entries)
+          'balance_${e.key}': e.value == null ? 'unknown right now' : formatToken(e.value!, e.key),
       },
       'limits': {
-        'per_payment': formatCcd(policy.limits.maxPerPaymentMicroCcd),
-        'daily': formatCcd(policy.limits.dailyMicroCcd),
-        'paid_today': formatCcd(policy.spentToday),
+        'pays_with': policy.payToken,
+        for (final t in agentPayTokens)
+          t: {
+            'per_payment': formatToken(policy.limitsFor(t).maxPerPaymentMicroCcd, t),
+            'daily': formatToken(policy.limitsFor(t).dailyMicroCcd, t),
+            'paid_today': formatToken(policy.spentTodayFor(t), t),
+          },
+        'allowed_agents': [
+          for (final a in policy.allowedAgents) {'badge': a.badge, if (a.name.isNotEmpty) 'name': a.name},
+        ],
+        'ai_permissions_expire': expiry == null ? 'no expiry' : expiry.toUtc().toIso8601String(),
       },
-      'risk_oracle': {'badge': s.oracleBadge, 'price': formatCcd(s.oraclePriceMicroCcd)},
+      'risk_oracle': {
+        'badge': s.oracleBadge,
+        'price': formatCcd(s.oraclePriceMicroCcd),
+        for (final t in agentPayTokens)
+          if (s.priceFor(t) != null) 'price_$t': formatToken(s.priceFor(t)!, t),
+      },
       'audit': {
         'entries': s.auditEntries,
         'intact': s.auditIntact,
@@ -245,11 +263,20 @@ class ConcordiumAgentTools {
     final bridge = ConcordiumBridge.instance;
     final status = await bridge.status();
     // The bridge's count wins when it is higher (e.g. a payment whose answer was lost).
-    await policy.syncSpentToday(status.spentTodayMicroCcd);
-    final price = status.oraclePriceMicroCcd;
-    if (status.oracleBadge.isEmpty || price <= BigInt.zero) {
-      return {'error': 'The risk oracle is not available.'};
+    for (final t in agentPayTokens) {
+      await policy.syncSpentTodayFor(t, status.spentFor(t));
     }
+    // The asset the owner chose to pay agents with: CCD or EUDemo (the stablecoin).
+    final token = policy.payToken;
+    final price = status.priceFor(token) ?? BigInt.zero;
+    if (status.oracleBadge.isEmpty || price <= BigInt.zero) {
+      return {
+        'error': token == 'CCD'
+            ? 'The risk oracle is not available.'
+            : 'The risk oracle does not take $token through this bridge. Pay with CCD instead.',
+      };
+    }
+    await policy.seedIfUnset(status.oracleBadge, 'IBITI Risk Oracle');
 
     // Know who we pay before anything else: the five badge checks.
     final verdict = await bridge.checkBadge(status.oracleBadge);
@@ -265,14 +292,14 @@ class ConcordiumAgentTools {
     final summary = AiActionSummary(
       kind: AiActionKind.agentPayment,
       title: _t('ctPayOracleTitle', 'Pay IBITI Risk Oracle for a risk reading'),
-      amountLabel: formatCcd(price),
+      amountLabel: formatToken(price, token),
       valueUsd: null,
       feeLabel: _t('ctPayOracleFee',
           'Fee paid by the sponsor (x402) · badge checks {passed}', {'passed': passed}),
       toAddress: status.oracleBadge,
       network: 'concordium',
       venue: 'x402',
-      assetSymbol: 'CCD',
+      assetSymbol: token,
       source: source,
       agentPriceMicroCcd: price,
     );
@@ -284,6 +311,7 @@ class ConcordiumAgentTools {
         reason: decision.reason ?? decision.outcome.name,
         mode: _modeName(),
         priceMicroCcd: price,
+        asset: token,
       );
       return {
         'paid': false,
@@ -305,17 +333,20 @@ class ConcordiumAgentTools {
       if (!decision.matches(summary) || !gate.precheck(summary).mayExecute) {
         await report(false, 'policy changed before payment');
         await bridge.reportRefusal(
-            reason: 'the wallet policy changed before the payment', mode: _modeName(), priceMicroCcd: price);
+            reason: 'the wallet policy changed before the payment', mode: _modeName(), priceMicroCcd: price, asset: token);
         return {'paid': false, 'refused': 'The wallet policy changed before the payment. Nothing was paid.'};
       }
       final settings = AiControlService.instance.settings;
+      final limits = policy.limitsFor(token);
       final policyDecision = AgentPaymentPolicyDecision(
         mode: _modeName(),
         pinRequired: settings.pinRequiredForAi,
         pinConfirmed: decision.pinConfirmed,
-        maxPerPaymentMicroCcd: policy.limits.maxPerPaymentMicroCcd,
-        dailyLimitMicroCcd: policy.limits.dailyMicroCcd,
+        maxPerPaymentMicroCcd: limits.maxPerPaymentMicroCcd,
+        dailyLimitMicroCcd: limits.dailyMicroCcd,
         confirmedPriceMicroCcd: price,
+        allowedAgents: [for (final a in policy.allowedAgents) a.badge],
+        asset: token,
       );
 
       final RiskReadingResult result;
@@ -334,18 +365,20 @@ class ConcordiumAgentTools {
         await report(false, result.refusedReason);
         return {'paid': false, 'refused': result.refusedReason};
       }
-      // Never count (or show) more than the owner confirmed.
+      // Count what the bridge reports; warn below if it is more than the owner confirmed.
       final amount = result.amountMicroCcd ?? price;
       final reading = result.reading ?? const {};
       try {
-        await policy.recordPayment(amount);
+        await policy.recordPaymentFor(token, amount);
       } catch (e) {
         _log.e('recording the agent payment failed', e);
       }
       await report(true, 'risk ${reading['risk'] ?? '?'}');
       return {
         'paid': true,
-        'amount': formatCcd(amount),
+        'amount': formatToken(amount, token),
+        'asset': token,
+        if (result.asset != token) 'warning_asset': 'The bridge reported ${result.asset}, the wallet asked for $token.',
         if (amount > price) 'warning': 'The bridge reported more than the confirmed price.',
         'payment_tx': result.txUrl,
         'confirmed_with_pin': decision.pinConfirmed,

@@ -125,3 +125,10 @@ export async function balanceOf(address: AccountAddress.Type): Promise<bigint> {
   const info: any = await rpcRetry(() => grpc.getAccountInfo(address));
   return BigInt(info.accountAmount?.microCcdAmount ?? info.accountAmount?.value ?? 0);
 }
+
+/** Balance of a protocol-level token (e.g. EUDemo) in its smallest units; 0 when the account holds none. */
+export async function tokenBalanceOf(address: AccountAddress.Type, tokenId: string): Promise<bigint> {
+  const info: any = await rpcRetry(() => grpc.getAccountInfo(address));
+  const t = (info.accountTokens ?? []).find((x: any) => String(x.id) === tokenId);
+  return t ? BigInt(String(t.state?.balance?.value ?? '0')) : 0n;
+}

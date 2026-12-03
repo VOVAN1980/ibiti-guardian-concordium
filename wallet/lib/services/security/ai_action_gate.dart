@@ -12,7 +12,7 @@ import 'package:ibiti_guardian/services/alerts/notification_service.dart';
 import 'package:ibiti_guardian/services/audit_log_service.dart';
 import 'package:ibiti_guardian/services/concordium/agent_payment_policy.dart';
 import 'package:ibiti_guardian/services/concordium/concordium_bridge.dart'
-    show formatCcd;
+    show formatToken;
 import 'package:ibiti_guardian/services/localization_service.dart';
 import 'package:ibiti_guardian/services/policy/delegation_controller.dart';
 import 'package:ibiti_guardian/services/policy/policy_profile_store.dart';
@@ -507,15 +507,29 @@ class AiActionGate {
           reason: _t('aiGateAgentPriceUnknown',
               'The price of this agent service is unknown, so the AI does not pay.'));
     }
-    if (price > policy.limits.maxPerPaymentMicroCcd) {
-      final v = formatCcd(price);
-      final cap = formatCcd(policy.limits.maxPerPaymentMicroCcd);
+    // Only the agents the owner allowed (the "recipients" of a Protocol-Level Lock).
+    if (!policy.isAllowed(s.toAddress ?? '')) {
+      return AiGateDecision._(AiGateOutcome.blocked,
+          reason: _t('aiGateAgentNotAllowed',
+              'This agent is not on your list of allowed agents. Allow it in Security → Concordium Trust (needs your PIN).'));
+    }
+    // Limits of the asset this payment uses (CCD or the EUDemo stablecoin).
+    final token = (s.assetSymbol ?? 'CCD').trim();
+    if (!AgentPaymentPolicy.isPayToken(token)) {
+      return AiGateDecision._(AiGateOutcome.blocked,
+          reason: _t('aiGateAgentPriceUnknown',
+              'The price of this agent service is unknown, so the AI does not pay.'));
+    }
+    final limits = policy.limitsFor(token);
+    if (price > limits.maxPerPaymentMicroCcd) {
+      final v = formatToken(price, token);
+      final cap = formatToken(limits.maxPerPaymentMicroCcd, token);
       return AiGateDecision._(AiGateOutcome.blocked,
           reason: '${_t('aiGateAgentOverPerPayment', 'Over the agent payment limit: $v, the limit is $cap per payment.', {'value': v, 'cap': cap})} ${_agentRaiseHint()}');
     }
-    if (policy.spentToday + price > policy.limits.dailyMicroCcd) {
-      final v = formatCcd(price);
-      final left = formatCcd(policy.remainingToday);
+    if (policy.spentTodayFor(token) + price > limits.dailyMicroCcd) {
+      final v = formatToken(price, token);
+      final left = formatToken(policy.remainingTodayFor(token), token);
       return AiGateDecision._(AiGateOutcome.blocked,
           reason: '${_t('aiGateAgentOverDaily', 'Over the daily agent payment limit: this needs $v, $left left today.', {'value': v, 'left': left})} ${_agentRaiseHint()}');
     }

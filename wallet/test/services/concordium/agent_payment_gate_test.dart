@@ -58,7 +58,7 @@ void main() {
       evmCardAddresses: [self],
     );
     await EPKPolicyManager.instance.resumeProtection();
-    policy.resetForTest();
+    policy.resetForTest(allowedBadges: [oracleBadge]);
     gate.resetForTest();
     gate.notifyOverride = (_, __) {};
     gate.foregroundOverride = () => true;
@@ -121,6 +121,7 @@ void main() {
     policy.resetForTest(
       limits: AgentPaymentLimits(
           maxPerPaymentMicroCcd: oneCcd ~/ BigInt.two, dailyMicroCcd: oneCcd * BigInt.from(10)),
+      allowedBadges: [oracleBadge],
     );
     cardAnswers(true);
     for (final mode in [AiMode.guarded, AiMode.fullAutonomy]) {
@@ -135,6 +136,7 @@ void main() {
   test('over the daily limit: blocked', () async {
     policy.resetForTest(
       limits: AgentPaymentLimits(maxPerPaymentMicroCcd: oneCcd * BigInt.two, dailyMicroCcd: oneCcd * BigInt.two),
+      allowedBadges: [oracleBadge],
     );
     await policy.recordPayment(oneCcd * BigInt.two);
     setMode(AiMode.fullAutonomy);
@@ -156,7 +158,7 @@ void main() {
     setMode(AiMode.fullAutonomy);
     cardAnswers(true);
     expect((await gate.confirm(pay(BigInt.zero))).outcome, AiGateOutcome.blocked);
-    policy.resetForTest(loaded: false);
+    policy.resetForTest(loaded: false, allowedBadges: [oracleBadge]);
     expect((await gate.confirm(pay())).outcome, AiGateOutcome.blocked);
     expect(cardsShown, 0);
   });
@@ -187,6 +189,94 @@ void main() {
                 dailyMicroCcd: base.dailyMicroCcd - BigInt.one)
             .loosens(base),
         isFalse);
+  });
+
+  test('an agent not on the allowed list: blocked in every mode, no card', () async {
+    policy.resetForTest(allowedBadges: ['SomeOtherAgentBadge1']);
+    cardAnswers(true);
+    for (final mode in [AiMode.guarded, AiMode.fullAutonomy]) {
+      setMode(mode);
+      final d = await gate.confirm(pay());
+      expect(d.outcome, AiGateOutcome.blocked, reason: mode.name);
+      expect(d.reason, contains('allowed agents'));
+    }
+    // An empty list allows nobody.
+    policy.resetForTest(allowedBadges: []);
+    setMode(AiMode.fullAutonomy);
+    expect((await gate.confirm(pay())).outcome, AiGateOutcome.blocked);
+    expect(cardsShown, 0);
+  });
+
+  test('allowed agents: seeded once, kept across loads, removed without a trace', () async {
+    SharedPreferences.setMockInitialValues({});
+    policy.resetForTest(loaded: false);
+    await policy.seedIfUnset(oracleBadge, 'IBITI Risk Oracle');
+    expect(policy.isAllowed(oracleBadge), isTrue);
+    expect(policy.allowedAgents.single.name, 'IBITI Risk Oracle');
+
+    // The owner removes it: a later seed must not bring it back.
+    await policy.removeAgent(oracleBadge);
+    await policy.seedIfUnset(oracleBadge, 'IBITI Risk Oracle');
+    expect(policy.isAllowed(oracleBadge), isFalse);
+
+    expect(await policy.allowAgent('BadgeTwo', 'Second agent'), isTrue);
+    expect(await policy.allowAgent('not a badge!', ''), isFalse);
+    policy.resetForTest(loaded: false); // forget the memory copy, read it back from storage
+    await policy.ensureLoaded();
+    expect([for (final a in policy.allowedAgents) a.badge], ['BadgeTwo']);
+  });
+
+  test('a damaged allowed list allows nobody', () async {
+    SharedPreferences.setMockInitialValues({'agent_pay_allowed_agents': '{oops'});
+    policy.resetForTest(loaded: false);
+    await policy.ensureLoaded();
+    expect(policy.allowedAgents, isEmpty);
+    await policy.seedIfUnset(oracleBadge, 'IBITI Risk Oracle');
+    expect(policy.isAllowed(oracleBadge), isFalse);
+  });
+
+  test('EUDemo payments use the EUDemo limits; an unknown asset is blocked', () async {
+    setMode(AiMode.fullAutonomy);
+    cardAnswers(true);
+    AiActionSummary stable(BigInt price, [String asset = 'EUDemo']) => AiActionSummary(
+          kind: AiActionKind.agentPayment,
+          title: 'Pay IBITI Risk Oracle for a risk reading',
+          amountLabel: '0.1 EUDemo',
+          valueUsd: null,
+          toAddress: oracleBadge,
+          network: 'concordium',
+          venue: 'x402',
+          assetSymbol: asset,
+          source: 'generalChat',
+          agentPriceMicroCcd: price,
+        );
+    // 0.1 EUDemo fits the EUDemo default (0.5 per payment).
+    final ok = await gate.confirm(stable(BigInt.from(100000)));
+    expect(ok.mayExecute, isTrue);
+    gate.release(ok);
+    // 0.8 EUDemo: over the EUDemo per-payment limit, though 0.8 CCD would fit the CCD one.
+    final over = await gate.confirm(stable(BigInt.from(800000)));
+    expect(over.outcome, AiGateOutcome.blocked);
+    expect(over.reason, contains('EUDemo'));
+    // An asset the wallet does not pay with.
+    expect((await gate.confirm(stable(BigInt.from(1), 'BTC'))).outcome, AiGateOutcome.blocked);
+    expect(cardsShown, 0);
+  });
+
+  test('stablecoin limits are kept apart and clamped to their own caps', () async {
+    await policy.setLimitsFor('EUDemo',
+        AgentPaymentLimits(maxPerPaymentMicroCcd: oneCcd * BigInt.from(9), dailyMicroCcd: oneCcd * BigInt.from(99)));
+    expect(policy.limitsFor('EUDemo').maxPerPaymentMicroCcd, oneCcd); // 1 EUDemo cap
+    expect(policy.limitsFor('EUDemo').dailyMicroCcd, oneCcd * BigInt.from(5)); // 5 EUDemo cap
+    expect(policy.limits.maxPerPaymentMicroCcd, AgentPaymentPolicy.defaults.maxPerPaymentMicroCcd,
+        reason: 'CCD limits unchanged');
+    await policy.recordPaymentFor('EUDemo', BigInt.from(100000));
+    expect(policy.spentTodayFor('EUDemo'), BigInt.from(100000));
+    expect(policy.spentToday, BigInt.zero);
+    await policy.setPayToken('EUDemo');
+    expect(policy.payToken, 'EUDemo');
+    await policy.setPayToken('BTC');
+    expect(policy.payToken, 'EUDemo', reason: 'unknown assets are ignored');
   });
 
   test('limits are clamped to the testnet hard caps', () async {

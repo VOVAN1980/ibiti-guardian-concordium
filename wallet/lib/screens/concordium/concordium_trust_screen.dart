@@ -7,6 +7,7 @@ import 'package:ibiti_guardian/services/concordium/agent_payment_policy.dart';
 import 'package:ibiti_guardian/services/concordium/concordium_agent_tools.dart';
 import 'package:ibiti_guardian/services/concordium/concordium_bridge.dart';
 import 'package:ibiti_guardian/services/localization_service.dart';
+import 'package:ibiti_guardian/services/security/ai_control_service.dart';
 import 'package:ibiti_guardian/services/vault/ibiti_vault_service.dart';
 import 'package:ibiti_guardian/services/vault/ibiti_vault_signer.dart';
 import 'package:ibiti_guardian/theme/guardian_colors.dart';
@@ -100,7 +101,10 @@ class _ConcordiumTrustScreenState extends State<ConcordiumTrustScreen> {
       await _policy.ensureLoaded();
       final results = await Future.wait([_bridge.status(), _bridge.audit()]);
       final status = results[0] as ConcordiumStatus;
-      await _policy.syncSpentToday(status.spentTodayMicroCcd);
+      for (final t in agentPayTokens) {
+        await _policy.syncSpentTodayFor(t, status.spentFor(t));
+      }
+      await _policy.seedIfUnset(status.oracleBadge, 'IBITI Risk Oracle');
       if (!mounted) return;
       setState(() {
         _status = status;
@@ -217,11 +221,13 @@ class _ConcordiumTrustScreenState extends State<ConcordiumTrustScreen> {
     }
   }
 
+  /// Edits the limits of the asset the agent pays with now.
   Future<void> _editLimits() async {
-    final current = _policy.limits;
+    final token = _policy.payToken;
+    final current = _policy.limitsFor(token);
     final next = await showDialog<AgentPaymentLimits>(
       context: context,
-      builder: (_) => _LimitsDialog(current: current),
+      builder: (_) => _LimitsDialog(current: current, token: token),
     );
     if (next == null || !mounted) return;
     // Raising a limit needs the PIN; lowering does not.
@@ -229,7 +235,53 @@ class _ConcordiumTrustScreenState extends State<ConcordiumTrustScreen> {
         !await VaultUnlockScreen.requireAuth(context, forceSetup: true)) {
       return;
     }
-    await _policy.setLimits(next);
+    await _policy.setLimitsFor(token, next);
+    final saved = _policy.limitsFor(token);
+    await _bridge.reportPolicyChange('limits_changed', asset: token, limits: {
+      'perPayment': saved.maxPerPaymentMicroCcd.toString(),
+      'daily': saved.dailyMicroCcd.toString(),
+    });
+    await _refresh();
+  }
+
+  /// CCD or EUDemo: each keeps its own limits, both set by the owner, so no PIN.
+  Future<void> _setPayToken(String token) async {
+    if (token == _policy.payToken) return;
+    await _policy.setPayToken(token);
+    await _bridge.reportPolicyChange('asset_changed', asset: token);
+    await _refresh();
+  }
+
+  /// Allowing an agent loosens the rules: PIN first. Only a badge that passed all five checks.
+  Future<void> _allowChecked() async {
+    final v = _checked;
+    if (v == null || !v.ok) return;
+    if (!await VaultUnlockScreen.requireAuth(context, forceSetup: true)) return;
+    final ok = await _policy.allowAgent(v.badge, v.name ?? '');
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(_l('allowFull', 'The list is full ({n} agents). Remove one first.',
+              {'n': AgentPaymentPolicy.maxAllowedAgents}))));
+      return;
+    }
+    await _bridge.reportPolicyChange('agent_allowed', badge: v.badge);
+    await _refresh();
+  }
+
+  /// Removing an agent only tightens the rules: no PIN.
+  Future<void> _removeAgent(String badge) async {
+    await _policy.removeAgent(badge);
+    await _bridge.reportPolicyChange('agent_removed', badge: badge);
+    await _refresh();
+  }
+
+  /// When the AI permissions set in AI Center run out; agent payments stop then too.
+  String _expiryText() {
+    final e = AiControlService.instance.settings.permissionsExpiry?.toLocal();
+    if (e == null) return _l('noExpiry', 'No expiry');
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(e.day)}.${two(e.month)}.${e.year} ${two(e.hour)}:${two(e.minute)}';
   }
 
   // ── Build ──────────────────────────────────────────────────────────────────
@@ -410,8 +462,11 @@ class _ConcordiumTrustScreenState extends State<ConcordiumTrustScreen> {
         _row(_l('network', 'Network'), s.network),
         _row(_l('agentWallet', 'Agent wallet'), _short(s.agentAddress),
             onTap: () => _open(s.agentUrl)),
-        _row(_l('balance', 'Balance'),
-            s.agentBalanceMicroCcd == null ? '—' : formatCcd(s.agentBalanceMicroCcd!)),
+        _row(_l('balance', 'Balance'), [
+          s.agentBalanceMicroCcd == null ? '—' : formatCcd(s.agentBalanceMicroCcd!),
+          for (final e in s.agentTokens.entries)
+            if (e.value != null) formatToken(e.value!, e.key),
+        ].join(' · ')),
         const SizedBox(height: 8),
         if (v != null) _verdict(v),
       ],
@@ -501,15 +556,62 @@ class _ConcordiumTrustScreenState extends State<ConcordiumTrustScreen> {
       };
 
   Widget _limitsCard() {
-    final l = _policy.limits;
+    final token = _policy.payToken;
+    final l = _policy.limitsFor(token);
     return _section(
       Icons.tune_rounded,
       _l('limitsTitle', 'Agent payment limits'),
       trailing: TextButton(onPressed: _editLimits, child: Text(_l('edit', 'Edit'))),
       [
-        _row(_l('perPayment', 'Per payment'), formatCcd(l.maxPerPaymentMicroCcd)),
-        _row(_l('daily', 'Per day'), formatCcd(l.dailyMicroCcd)),
-        _row(_l('paidToday', 'Paid today'), formatCcd(_policy.spentToday)),
+        Row(children: [
+          Expanded(child: Text(_l('payIn', 'Pay agents in'), style: GuardianTextStyles.bodySecondary)),
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            segments: [
+              for (final t in agentPayTokens) ButtonSegment<String>(value: t, label: Text(t)),
+            ],
+            selected: {token},
+            onSelectionChanged: (s) => _setPayToken(s.first),
+          ),
+        ]),
+        if (token != 'CCD')
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 4),
+            child: Text(
+              _l('stableNote',
+                  'EUDemo: Concordium\'s test euro stablecoin, built into the protocol. Only identity-verified accounts can hold it.'),
+              style: GuardianTextStyles.caption,
+            ),
+          ),
+        _row(_l('perPayment', 'Per payment'), formatToken(l.maxPerPaymentMicroCcd, token)),
+        _row(_l('daily', 'Per day'), formatToken(l.dailyMicroCcd, token)),
+        _row(_l('paidToday', 'Paid today'), formatToken(_policy.spentTodayFor(token), token)),
+        _row(_l('expires', 'AI permissions expire'), _expiryText()),
+        const SizedBox(height: 10),
+        Text(_l('allowedTitle', 'Allowed agents'), style: GuardianTextStyles.bodyPrimary.copyWith(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+        if (_policy.allowedAgents.isEmpty)
+          Text(_l('allowedEmpty', 'No agent is allowed, so the AI pays nobody.'),
+              style: GuardianTextStyles.caption.copyWith(color: GuardianColors.warning))
+        else
+          for (final a in _policy.allowedAgents)
+            Row(children: [
+              const Icon(Icons.verified_user_outlined, size: 16, color: GuardianColors.success),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  a.name.isEmpty ? _short(a.badge) : '${a.name} · ${_short(a.badge)}',
+                  style: GuardianTextStyles.bodySecondary.copyWith(fontSize: 13),
+                ),
+              ),
+              IconButton(
+                tooltip: _l('remove', 'Remove'),
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close_rounded, size: 18),
+                onPressed: () => _removeAgent(a.badge),
+              ),
+            ]),
         const SizedBox(height: 6),
         Text(
           _l('limitsNote',
@@ -561,6 +663,21 @@ class _ConcordiumTrustScreenState extends State<ConcordiumTrustScreen> {
             ]),
             const SizedBox(height: 6),
             _verdict(_checked!),
+            if (_checked!.ok) ...[
+              const SizedBox(height: 6),
+              if (_policy.isAllowed(_checked!.badge))
+                Text(_l('allowedAlready', 'On your list of allowed agents.'),
+                    style: GuardianTextStyles.caption.copyWith(color: GuardianColors.success))
+              else
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _allowChecked,
+                    icon: const Icon(Icons.add_moderator_outlined),
+                    label: Text(_l('allow', 'Allow payments to this agent')),
+                  ),
+                ),
+            ],
           ],
         ],
       );
@@ -581,8 +698,17 @@ class _ConcordiumTrustScreenState extends State<ConcordiumTrustScreen> {
           style: GuardianTextStyles.bodySecondary.copyWith(fontSize: 13),
         ),
         const SizedBox(height: 8),
-        _row(_l('price', 'Price'), formatCcd(s.oraclePriceMicroCcd)),
+        _row(_l('price', 'Price'), [
+          for (final t in agentPayTokens)
+            if (s.priceFor(t) != null) formatToken(s.priceFor(t)!, t),
+        ].join(' · ')),
         _row(_l('badge', 'Badge'), s.oracleBadge, mono: true),
+        if (!_policy.isAllowed(s.oracleBadge))
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(_l('oracleNotAllowed', 'Not on your list of allowed agents: the AI will not pay it.'),
+                style: GuardianTextStyles.caption.copyWith(color: GuardianColors.warning)),
+          ),
         const SizedBox(height: 8),
         Text(
           _l('demoRequest',
@@ -669,8 +795,9 @@ class _ConcordiumTrustScreenState extends State<ConcordiumTrustScreen> {
     final d = e.details;
     switch (e.type) {
       case 'payment':
-        final amount = BigInt.tryParse('${d['amountMicroCcd']}');
-        return '${_l('aPayment', 'Paid')} ${amount == null ? '' : formatCcd(amount)} · ${d['service'] ?? ''}';
+        final amount = BigInt.tryParse('${d['amount'] ?? d['amountMicroCcd']}');
+        final asset = '${d['asset'] ?? 'CCD'}';
+        return '${_l('aPayment', 'Paid')} ${amount == null ? '' : formatToken(amount, asset)} · ${d['service'] ?? ''}';
       case 'payment_refused':
         return '${_l('aRefused', 'Refused')}: ${d['reason'] ?? ''}';
       case 'badge_check':
@@ -681,6 +808,18 @@ class _ConcordiumTrustScreenState extends State<ConcordiumTrustScreen> {
         return _l('aOwner', 'Owner proof verified');
       case 'owner_proof_pinned':
         return _l('aOwnerPinned', 'Owner proof pinned on chain');
+      case 'policy_change':
+        final what = switch ('${d['change']}') {
+          'agent_allowed' => _l('pAllowed', 'agent allowed'),
+          'agent_removed' => _l('pRemoved', 'agent removed'),
+          'limits_changed' => _l('pLimits', 'limits changed'),
+          'asset_changed' => _l('pAsset', 'pays in'),
+          final other => other,
+        };
+        final badge = '${d['badge'] ?? ''}';
+        final asset = '${d['asset'] ?? ''}';
+        return '${_l('aPolicyChange', 'Owner changed the rules')}: $what'
+            '${asset.isEmpty ? '' : ' $asset'}${badge.isEmpty ? '' : ' ${_short(badge)}'}';
       default:
         return e.type;
     }
@@ -688,8 +827,11 @@ class _ConcordiumTrustScreenState extends State<ConcordiumTrustScreen> {
 }
 
 class _LimitsDialog extends StatefulWidget {
-  const _LimitsDialog({required this.current});
+  const _LimitsDialog({required this.current, required this.token});
   final AgentPaymentLimits current;
+
+  /// The asset these limits are for: CCD or EUDemo (both in millionths).
+  final String token;
 
   @override
   State<_LimitsDialog> createState() => _LimitsDialogState();
@@ -700,8 +842,10 @@ class _LimitsDialogState extends State<_LimitsDialog> {
   late final TextEditingController _daily;
   String? _error;
 
+  String get _token => widget.token;
+
   /// Exact: "0.124" stays 0.124, so saving an untouched field never changes it.
-  static String _ccd(BigInt micro) => formatCcd(micro).replaceFirst(' CCD', '');
+  String _plain(BigInt units) => formatToken(units, _token).replaceFirst(' $_token', '');
 
   static BigInt? _micro(String s) {
     final v = double.tryParse(s.trim().replaceAll(',', '.'));
@@ -712,8 +856,8 @@ class _LimitsDialogState extends State<_LimitsDialog> {
   @override
   void initState() {
     super.initState();
-    _per = TextEditingController(text: _ccd(widget.current.maxPerPaymentMicroCcd));
-    _daily = TextEditingController(text: _ccd(widget.current.dailyMicroCcd));
+    _per = TextEditingController(text: _plain(widget.current.maxPerPaymentMicroCcd));
+    _daily = TextEditingController(text: _plain(widget.current.dailyMicroCcd));
   }
 
   @override
@@ -727,13 +871,14 @@ class _LimitsDialogState extends State<_LimitsDialog> {
     final per = _micro(_per.text);
     final daily = _micro(_daily.text);
     if (per == null || daily == null) {
-      setState(() => _error = _l('badNumber', 'Enter amounts in CCD, e.g. 2 or 0.5.'));
+      setState(() => _error = _l('badNumberToken', 'Enter amounts in {token}, e.g. 0.5.', {'token': _token}));
       return;
     }
-    if (per > AgentPaymentPolicy.hardMaxPerPayment || daily > AgentPaymentPolicy.hardDailyCap) {
+    final cap = AgentPaymentPolicy.hardCaps[_token]!;
+    if (per > cap.maxPerPaymentMicroCcd || daily > cap.dailyMicroCcd) {
       setState(() => _error = _l('overCap', 'Testnet caps: {per} per payment, {daily} per day.', {
-            'per': formatCcd(AgentPaymentPolicy.hardMaxPerPayment),
-            'daily': formatCcd(AgentPaymentPolicy.hardDailyCap),
+            'per': formatToken(cap.maxPerPaymentMicroCcd, _token),
+            'daily': formatToken(cap.dailyMicroCcd, _token),
           }));
       return;
     }
@@ -748,13 +893,14 @@ class _LimitsDialogState extends State<_LimitsDialog> {
           TextField(
             controller: _per,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(labelText: _l('perPaymentCcd', 'Per payment, CCD')),
+            decoration: InputDecoration(
+                labelText: _l('perPaymentToken', 'Per payment, {token}', {'token': _token})),
           ),
           const SizedBox(height: 8),
           TextField(
             controller: _daily,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(labelText: _l('dailyCcd', 'Per day, CCD')),
+            decoration: InputDecoration(labelText: _l('dailyToken', 'Per day, {token}', {'token': _token})),
           ),
           if (_error != null) ...[
             const SizedBox(height: 8),

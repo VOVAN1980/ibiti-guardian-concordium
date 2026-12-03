@@ -22,18 +22,20 @@ This project makes that agent **accountable on Concordium**:
   that account. Nobody else can.
 - **Agents check each other.** Before paying, Guardian checks the other agent's badge (five checks). The
   other agent, the *IBITI Risk Oracle*, checks Guardian's badge and that the payer is Guardian's badge wallet.
-- **Agents pay and get paid on their own.** Guardian pays per call over **x402**, fees paid by a sponsor.
-  The Risk Oracle, our second registered agent, gets paid and serves only verified agents. No human handles
-  a fee. The rules for paying:
+- **Agents pay and get paid on their own.** Guardian pays per call over **x402**, fees paid by a sponsor,
+  in **CCD or EUDemo**, Concordium's allow-listed test euro stablecoin (a protocol-level token: only
+  identity-verified accounts can hold it). The Risk Oracle, our second registered agent, gets paid and
+  serves only verified agents. No human handles a fee. The rules for paying:
   - Advisor never pays;
   - Manual pays only after a confirmation card and the PIN;
   - Autonomous pays by itself, but only within the agent payment limits;
-  - over a limit, the payment is refused.
+  - only agents on the owner's list of allowed agents are paid;
+  - over a limit, or to an agent not on the list, the payment is refused.
 - **A record anyone can check.** Every badge check, policy decision, payment and refusal goes into a
   hash-chained audit log. Its head is anchored on Concordium (`RegisterData`). Change one line and it no
   longer matches the chain.
 
-**Video (2:45): [youtu.be/tYzeJUziJhE](https://youtu.be/tYzeJUziJhE)** · **Slides: [PDF, 9 pages](docs/IBITI-Guardian-Concordium-slides.pdf)** · Status: **Concordium testnet**.
+**Video (2:45): [youtu.be/tYzeJUziJhE](https://youtu.be/tYzeJUziJhE)** · **Slides: [PDF, 10 pages](docs/IBITI-Guardian-Concordium-slides.pdf)** · Status: **Concordium testnet**.
 
 ## Check it in one minute (nothing to install)
 
@@ -49,16 +51,18 @@ This project makes that agent **accountable on Concordium**:
 | Owner proof pinned to the agent (`setMetadata`, key `ownerProof`) | [7b547af6…](https://ccdexplorer.io/testnet/transaction/7b547af6b3c3f11e8bff4c4946a44424de28b7eb8febffb305fbdd146a29d31a) · [record](https://vovan1980.github.io/ibiti-guardian-concordium/agents/guardian-owner-proof.json) |
 | Manual mode: card + PIN, the agent pays 1 CCD over x402 | [aa35ffec…](https://ccdexplorer.io/testnet/transaction/aa35ffec7c669289b4ffac0a7409fd49366a8f0b42788295da216d11a03655c9) |
 | Autonomous mode: the agent pays 1 CCD by itself | [53ddca22…](https://ccdexplorer.io/testnet/transaction/53ddca225196fdaaad4c7106eadd4733c74cf23c51fb128b845ee7a00ba9c7fb) |
-| Over a 0.5 CCD limit: refused, nothing paid (log entry #14) | [the log](docs/audit/audit.jsonl) |
+| Paid in the stablecoin: 0.10 EUDemo (allow-listed protocol-level token) over x402, fee sponsored | [774c0a43…](https://ccdexplorer.io/testnet/transaction/774c0a43f595d44078679e75186441f71b1400a19af2a4548c642c5e319c1e19) |
+| Over a 0.5 CCD limit: refused, nothing paid (log entries #14, #26) | [the log](docs/audit/audit.jsonl) |
+| Oracle not on the owner's list of allowed agents: refused, nothing paid (log entry #27) | [the log](docs/audit/audit.jsonl) |
 | Wallet EVM address `0x73761D…8d9015` registered in CIS-8, signed by the wallet's key (`registerExternalKey`) | [ca386070…](https://ccdexplorer.io/testnet/transaction/ca3860707166038c423f77a62fc2f256ea83cdf967152778598f0250f988e3cc) |
 | …and set as the Guardian agent's external reference (`setExternalReference`) | [b71d3aff…](https://ccdexplorer.io/testnet/transaction/b71d3affed8ab680e13583cb30157f33f4d18b0bff0fa2ebfda36c825b919a6e) |
-| Audit log anchored (`RegisterData` = `GUARDIAN-AUDIT/v1\|<seq>\|<head hash>`) | [#9: 36ab71f6…](https://ccdexplorer.io/testnet/transaction/36ab71f673cd96944ebe579d3a49c8c4a6f2a5eeda02c37eb3e40e990e69ac0d) · [#14: b509fb2a…](https://ccdexplorer.io/testnet/transaction/b509fb2a88e65d9a158adedadca808c1fc15b2c572e28113844c00ca4c6730f1) · [#15: a1dc69ce…](https://ccdexplorer.io/testnet/transaction/a1dc69ceda28ba5a93b71ea02d4719b43d6b8a3e7f27aec863810968065ddfba) |
+| Audit log anchored (`RegisterData` = `GUARDIAN-AUDIT/v1\|<seq>\|<head hash>`) | [#9: 36ab71f6…](https://ccdexplorer.io/testnet/transaction/36ab71f673cd96944ebe579d3a49c8c4a6f2a5eeda02c37eb3e40e990e69ac0d) · [#14: b509fb2a…](https://ccdexplorer.io/testnet/transaction/b509fb2a88e65d9a158adedadca808c1fc15b2c572e28113844c00ca4c6730f1) · [#15: a1dc69ce…](https://ccdexplorer.io/testnet/transaction/a1dc69ceda28ba5a93b71ea02d4719b43d6b8a3e7f27aec863810968065ddfba) · [#27: 52555015…](https://ccdexplorer.io/testnet/transaction/525550159e019f12998d86c8ddd02dd4c0f5cc5cc4f7ae35f43663da0e40750e) |
 
 The owner proof record can be checked too: its SHA-256 equals the hash in the `ownerProof` metadata on chain.
 
 ## Verify the audit log yourself
 
-The log of the recorded demo, one `npm run demo` run and the EVM address link is in [`docs/audit/`](docs/audit). This reads every anchor back from the chain
+The log of the recorded demo, `npm run demo` runs (CCD and EUDemo payments, refusals) and the EVM address link is in [`docs/audit/`](docs/audit). This reads every anchor back from the chain
 and recomputes the hash chain. No keys are needed:
 
 ```
@@ -68,14 +72,41 @@ npm run verify-audit
 ```
 
 ```
-hash chain: 16 entries, intact
+hash chain: 28 entries, intact
 OK   anchor #9 by 4n9fxhXW…vd71i1  https://ccdexplorer.io/testnet/transaction/36ab71f6…
 OK   anchor #14 by 4n9fxhXW…vd71i1  https://ccdexplorer.io/testnet/transaction/b509fb2a…
 OK   anchor #15 by 4n9fxhXW…vd71i1  https://ccdexplorer.io/testnet/transaction/a1dc69ce…
+OK   anchor #27 by 4n9fxhXW…vd71i1  https://ccdexplorer.io/testnet/transaction/52555015…
 VERIFIED: the log matches what is anchored on Concordium.
 ```
 
 Change any line of `audit.jsonl` and it prints `NOT VERIFIED`.
+
+## Ready for Protocol-Level Locks
+
+Concordium's planned Protocol-Level Locks (Simple Locks in January 2027, Enhanced Locks in March 2027) put
+on-chain bounds on what an agent may spend. Guardian's agent payment rules have the same four fields
+today, enforced by the wallet and re-checked by the bridge, so they can move on chain as they are:
+
+| Lock field | Guardian today |
+| --- | --- |
+| Who may receive funds | The owner's list of allowed agents (by badge, after a 5/5 check, added with the PIN) |
+| Which tokens may be spent | CCD or EUDemo, chosen by the owner, each with its own limits |
+| Until when | The AI permissions expiry set in AI Center |
+| How much | Per-payment and daily limits per asset, under the bridge's hard caps |
+
+## Record keeping (EU AI Act, Article 12)
+
+Article 12 of the EU AI Act asks high-risk AI systems to keep logs of what they do. Guardian's audit log
+is built to support that kind of record keeping:
+
+- every badge check, policy decision, payment and refusal is an entry, with its time and reason;
+- the entries are hash-chained, and the head is anchored on Concordium with `RegisterData`. Anyone can
+  later prove that the log existed in this form at that time;
+- only the hash goes on chain, never personal data.
+
+The log is evidence after the fact, not a guardrail. The guardrails act before a payment: the AI mode,
+the PIN, the agent payment limits and the bridge's hard caps.
 
 ## Run the agents yourself (about 20 minutes, testnet)
 
@@ -94,14 +125,17 @@ Change any line of `audit.jsonl` and it prints `NOT VERIFIED`.
    npm start                      # bridge :8787, x402 facilitator :8790, Risk Oracle :8791
    ```
 
-4. In a second terminal: `npm run demo`. It makes the same calls as the wallet:
+4. For stablecoin payments, put the `agent` and `oracle` accounts on the EUDemo allow list: open
+   [allowlist.testnet.concordium.com](https://allowlist.testnet.concordium.com), connect each account and
+   approve the EU-nationality proof. Each gets 100 test EUDemo.
+5. In a second terminal: `npm run demo`. It makes the same calls as the wallet:
    - checks the oracle's badge;
-   - pays one risk reading inside the policy;
-   - gets refused over a 0.5 CCD limit;
+   - pays one risk reading inside the policy in CCD, and one in EUDemo;
+   - gets refused over a 0.5 CCD limit, and for an oracle that is not on the allowed list;
    - anchors the audit log.
 
    Every step prints its explorer link.
-5. Owner proof: open `http://127.0.0.1:8787/owner/prove` in the browser that has the Concordium wallet, and
+6. Owner proof: open `http://127.0.0.1:8787/owner/prove` in the browser that has the Concordium wallet, and
    approve. Then `npx tsx scripts/publish-owner-proof.ts` pins it to your agent.
 
 ## The wallet
@@ -112,14 +146,20 @@ changed and how to build it is in [`wallet/CONCORDIUM.md`](wallet/CONCORDIUM.md)
 - **Assistant tools:** `check_agent_badge`, `get_concordium_agent`, `buy_risk_reading`.
 - **Agent payments** are a new kind of AI action. It goes through the same gate as every other money action
   the AI takes: mode, the AI permission «Pay verified AI agents», limits, emergency pause and the
-  confirmation card with the PIN. Plus its own CCD limits: per payment and per day; raising them needs the PIN.
+  confirmation card with the PIN. Plus its own rules:
+  - **asset:** the owner chooses CCD or the EUDemo stablecoin, and each has its own limits per payment and
+    per day; raising a limit needs the PIN;
+  - **allowed agents:** the AI pays only agents on the owner's list. An agent is added after a 5/5 badge
+    check, with the PIN; removing one needs no PIN. The bridge re-checks the list on every payment;
+  - **expiry:** the AI permissions expire when the owner set them to (AI Center), and agent payments stop then;
+  - every change of these rules goes into the audit log.
 - **Payment guards:**
   - never paid in a voice turn;
   - never right after the AI read outside content (web pages, another agent's answer);
   - at most one payment per request.
 - **Screen:** Security → **Concordium Trust**. It shows the agent and its checks, the owner proof, the
   limits, a check of another agent, the oracle and the audit log with an "Anchor on Concordium" button.
-- **Tests:** 1,500+ in the app (`flutter test`), 36 of them for the Concordium part.
+- **Tests:** 1,566 in the app (`flutter test`), 48 of them for the Concordium part.
 
 ## How it fits together
 
@@ -140,24 +180,35 @@ bridge :8787 ── badge checks ──────────► Concordium Ag
 | CIS-8 External Key Registry `<12801,0>`, external reference | `bridge/src/evm-link.ts` |
 | Concordium ID, Web3 ID zero-knowledge proof + verifier | `bridge/src/owner-proof.ts` |
 | x402 on Concordium (`@x402/concordium`), sponsored transactions | `bridge/src/x402.ts` |
+| Protocol-level token **EUDemo** (allow-listed stablecoin), paid over x402 | `bridge/src/x402.ts`, `bridge/src/server.ts` |
 | `RegisterData` anchors | `bridge/src/audit.ts`, `bridge/scripts/verify-audit.ts` |
 | `@concordium/web-sdk` 12, gRPC testnet node | `bridge/src/chain.ts` |
 
 ## Honest limits of this testnet build
 
 - **Keys.** The agent, sponsor and oracle keys sit in the bridge on the owner's PC.
-- **PIN.** The bridge enforces the AI mode, the limits and hard caps (5 CCD per payment, 20 CCD a day).
-  The PIN itself is entered in the wallet; the bridge trusts the paired app for that answer.
+- **PIN.** The bridge enforces the AI mode, the allowed agents, the limits and hard caps (5 CCD / 1 EUDemo
+  per payment, 20 CCD / 5 EUDemo a day). The PIN itself is entered in the wallet; the bridge trusts the
+  paired app for that answer.
 - **Hosting.** The Risk Oracle and the fee sponsor run on the same PC.
+- **Test identity and test stablecoin.** The owner's Concordium ID is a testnet identity with test data.
+  The agent and oracle accounts joined the EUDemo allow list through Concordium's allow-list app with an
+  EU-nationality proof from that test identity. On mainnet the stablecoin is a real one (for example
+  EURR or USDR) under its issuer's rules.
 
 ## Path to mainnet (planned)
 
-- Agent keys move into the phone's secure storage (Android Keystore / Secure Enclave).
-- Agents re-register on the mainnet Agent Registry `<10082,0>`, which uses the same modules.
-- The owner proves against a real Concordium ID (a mainnet identity provider).
-- An always-on bridge and fee sponsor, with payments in CCD or stablecoins.
-- The wallet's off-chain limits gain on-chain enforcement as Concordium adds protocol-level controls.
-- In-app Concordium account creation.
+- **Keys.** The agent keys leave the PC bridge: into the phone's secure storage (Android Keystore /
+  Secure Enclave), or a wallet-as-a-service signer such as Dfns, which splits each key (MPC).
+- **Accounts.** In-app Concordium account creation with the Concordium wallet SDKs (Tether's WDK has a
+  Concordium module), so a user never handles a seed phrase for the agent.
+- **Identity.** The owner proves against a real Concordium ID from a mainnet identity provider. IBITI Labs,
+  the business behind the product, verifies itself through the company identity flow (LEI fast track).
+- **Registry.** The agents re-register on the mainnet Agent Registry `<10082,0>`, which uses the same modules.
+- **Payments.** An always-on bridge and fee sponsor, with a sponsorship budget. Payments in CCD or a
+  mainnet protocol-level stablecoin (EUDemo works the same way on testnet today).
+- **Limits on chain.** The wallet's agent payment rules are enforced off chain today (wallet + bridge).
+  When Protocol-Level Locks ship, the same four rules move on chain (see "Ready for Protocol-Level Locks").
 
 ## Licenses
 

@@ -31,12 +31,23 @@ console.log(`1. Guardian agent ${st.body.guardian.badge}: verified ${st.body.gua
 const oracle = st.body.oracle.badge;
 const v = await call('/badge/check', { badge: oracle });
 console.log(`2. Risk Oracle ${oracle}: ${Object.values(v.body.checks).filter(Boolean).length}/5 checks, trusted ${v.body.ok}`);
-const paid = await call('/pay/risk-reading', { request, policy: policy() });
+const allowed = { allowedAgents: [oracle] }; // the owner's list of agents the AI may pay
+const paid = await call('/pay/risk-reading', { request, policy: policy(allowed) });
 console.log(paid.status === 200
   ? `3. Paid 1 CCD over x402 (fee sponsored): risk ${paid.body.reading.risk.toUpperCase()}  ${paid.body.payment.url}`
   : `3. Not paid: ${JSON.stringify(paid.body)}`);
-const refused = await call('/pay/risk-reading', { request, policy: policy({ maxPerPaymentMicroCcd: '500000' }) });
+// The same reading paid in EUDemo, Concordium's allow-listed test euro stablecoin (a protocol-level token).
+const stable = await call('/pay/risk-reading', {
+  request,
+  policy: policy({ ...allowed, asset: 'EUDemo', maxPerPayment: '500000', dailyLimit: '2000000', confirmedPrice: '100000' }),
+});
+console.log(stable.status === 200
+  ? `   Paid 0.10 EUDemo (stablecoin, fee sponsored): risk ${stable.body.reading.risk.toUpperCase()}  ${stable.body.payment.url}`
+  : `   Not paid in EUDemo: ${JSON.stringify(stable.body)}`);
+const refused = await call('/pay/risk-reading', { request, policy: policy({ ...allowed, maxPerPaymentMicroCcd: '500000' }) });
 console.log(`4. With a 0.5 CCD limit: ${refused.status === 403 ? 'REFUSED' : 'paid?!'} (${refused.body?.reason})`);
+const notAllowed = await call('/pay/risk-reading', { request, policy: policy({ allowedAgents: [] }) });
+console.log(`   Oracle not on the owner's allowed list: ${notAllowed.status === 403 ? 'REFUSED' : 'paid?!'} (${notAllowed.body?.reason})`);
 await new Promise((r) => setTimeout(r, 31_000)); // the bridge anchors at most every 30 s
 const a = await call('/audit/anchor', {});
 console.log(`5. Audit log anchored on Concordium at entry #${a.body?.seq}: ${a.body?.url}`);

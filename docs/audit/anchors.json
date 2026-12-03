@@ -19,5 +19,12 @@
     "tx": "a1dc69ceda28ba5a93b71ea02d4719b43d6b8a3e7f27aec863810968065ddfba",
     "url": "https://ccdexplorer.io/testnet/transaction/a1dc69ceda28ba5a93b71ea02d4719b43d6b8a3e7f27aec863810968065ddfba",
     "ts": "2026-12-01T14:41:25.627Z"
+  },
+  {
+    "seq": 27,
+    "head": "5960cc38ffe1d41e5da2dafc201ff1452d0a0d3f3280c91c79d8ab93a9c4cf0c",
+    "tx": "525550159e019f12998d86c8ddd02dd4c0f5cc5cc4f7ae35f43663da0e40750e",
+    "url": "https://ccdexplorer.io/testnet/transaction/525550159e019f12998d86c8ddd02dd4c0f5cc5cc4f7ae35f43663da0e40750e",
+    "ts": "2026-12-03T21:05:36.507Z"
   }
 ]

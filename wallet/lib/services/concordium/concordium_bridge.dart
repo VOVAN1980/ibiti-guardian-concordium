@@ -19,12 +19,20 @@ import 'package:ibiti_guardian/utils/guardian_logger.dart';
 /// 1 CCD = 1,000,000 microCCD.
 const int microCcdPerCcd = 1000000;
 
-String formatCcd(BigInt micro) {
-  final whole = micro ~/ BigInt.from(microCcdPerCcd);
-  final frac = (micro % BigInt.from(microCcdPerCcd)).toInt();
-  if (frac == 0) return '$whole CCD';
+String formatCcd(BigInt micro) => formatToken(micro, 'CCD');
+
+/// What the agent can pay other agents with: native CCD, or EUDemo, Concordium's
+/// allow-listed test euro stablecoin (a protocol-level token). Both use 6 decimals,
+/// so every amount is in millionths of its asset.
+const List<String> agentPayTokens = ['CCD', 'EUDemo'];
+
+/// "1500000" millionths of [token] → "1.5 EUDemo".
+String formatToken(BigInt units, String token) {
+  final whole = units ~/ BigInt.from(microCcdPerCcd);
+  final frac = (units % BigInt.from(microCcdPerCcd)).toInt();
+  if (frac == 0) return '$whole $token';
   final digits = frac.toString().padLeft(6, '0').replaceFirst(RegExp(r'0+$'), '');
-  return '$whole.$digits CCD';
+  return '$whole.$digits $token';
 }
 
 /// The five checks a Concordium badge must pass before Guardian deals with an
@@ -38,6 +46,7 @@ class BadgeVerdict {
     required this.issues,
     this.owner,
     this.agentWallet,
+    this.name,
   });
 
   final String badge;
@@ -46,6 +55,9 @@ class BadgeVerdict {
   final List<String> issues;
   final String? owner;
   final String? agentWallet;
+
+  /// The agent's name in the registry, when the bridge could read it.
+  final String? name;
 
   int get passed => checks.values.where((v) => v).length;
 
@@ -59,6 +71,7 @@ class BadgeVerdict {
         issues: [for (final i in (j['issues'] as List?) ?? const []) i.toString()],
         owner: j['owner']?.toString(),
         agentWallet: j['agentWallet']?.toString(),
+        name: (j['name'] == null || '${j['name']}'.trim().isEmpty) ? null : '${j['name']}'.trim(),
       );
 
   Map<String, dynamic> toJson() => {
@@ -68,6 +81,7 @@ class BadgeVerdict {
         'issues': issues,
         'owner': owner,
         'agentWallet': agentWallet,
+        if (name != null) 'name': name,
       };
 }
 
@@ -122,6 +136,9 @@ class ConcordiumStatus {
     required this.auditIntact,
     required this.lastAnchor,
     this.evmLink,
+    this.oraclePrices = const {},
+    this.agentTokens = const {},
+    this.spentTodayByToken = const {},
   });
 
   final String network;
@@ -129,6 +146,23 @@ class ConcordiumStatus {
   final BadgeVerdict? guardian;
   final String oracleBadge;
   final BigInt oraclePriceMicroCcd;
+
+  /// The oracle's price per asset (millionths), e.g. {CCD: 1000000, EUDemo: 100000}.
+  final Map<String, BigInt> oraclePrices;
+
+  /// The agent wallet's protocol-level token balances (millionths), e.g. {EUDemo: …}.
+  final Map<String, BigInt?> agentTokens;
+
+  /// What the bridge counted as paid today per asset (millionths).
+  final Map<String, BigInt> spentTodayByToken;
+
+  /// The oracle's price in [token]; CCD falls back to the single price older bridges send.
+  BigInt? priceFor(String token) =>
+      oraclePrices[token] ?? (token == 'CCD' && oraclePriceMicroCcd > BigInt.zero ? oraclePriceMicroCcd : null);
+
+  /// What the bridge counted as paid today in [token].
+  BigInt? spentFor(String token) =>
+      spentTodayByToken[token] ?? (token == 'CCD' ? spentTodayMicroCcd : null);
   final String agentAddress;
 
   /// Null when the bridge could not read it from the node just now.
@@ -180,8 +214,22 @@ class ConcordiumStatus {
       auditIntact: a['intact'] == true,
       lastAnchor: AuditAnchor.fromJson(a['lastAnchor']),
       evmLink: EvmLinkStatus.fromJson(j['evmLink']),
+      oraclePrices: _amounts(o['prices']),
+      agentTokens: {
+        for (final e in ((w['tokens'] as Map?) ?? const {}).entries)
+          if (agentPayTokens.contains('${e.key}')) '${e.key}': BigInt.tryParse('${e.value}'),
+      },
+      spentTodayByToken: _amounts(j['spentToday']),
     );
   }
+
+  /// {"CCD": "1000000", "EUDemo": "100000"} → amounts of the assets the wallet knows.
+  static Map<String, BigInt> _amounts(Object? m) => {
+        if (m is Map)
+          for (final e in m.entries)
+            if (agentPayTokens.contains('${e.key}') && BigInt.tryParse('${e.value}') != null)
+              '${e.key}': BigInt.parse('${e.value}'),
+      };
 }
 
 /// The wallet's EVM address registered for the agent in the CIS-8 External Key Registry.
@@ -244,12 +292,16 @@ class AgentPaymentPolicyDecision {
     required this.maxPerPaymentMicroCcd,
     required this.dailyLimitMicroCcd,
     required this.confirmedPriceMicroCcd,
+    required this.allowedAgents,
+    this.asset = 'CCD',
   });
 
   /// advisor | manual | autonomous
   final String mode;
   final bool pinRequired;
   final bool pinConfirmed;
+
+  /// The limits of [asset], in millionths of it (microCCD for CCD).
   final BigInt maxPerPaymentMicroCcd;
   final BigInt dailyLimitMicroCcd;
 
@@ -257,13 +309,25 @@ class AgentPaymentPolicyDecision {
   /// nothing above it.
   final BigInt confirmedPriceMicroCcd;
 
+  /// Badges of the agents the owner allows the AI to pay; the bridge pays no other.
+  final List<String> allowedAgents;
+
+  /// What the agent pays with: CCD or EUDemo (the stablecoin).
+  final String asset;
+
   Map<String, dynamic> toJson() => {
         'mode': mode,
         'pinRequired': pinRequired,
         'pinConfirmed': pinConfirmed,
+        'asset': asset,
+        'maxPerPayment': maxPerPaymentMicroCcd.toString(),
+        'dailyLimit': dailyLimitMicroCcd.toString(),
+        'confirmedPrice': confirmedPriceMicroCcd.toString(),
+        // The same values under the names bridges before the stablecoin read (CCD only).
         'maxPerPaymentMicroCcd': maxPerPaymentMicroCcd.toString(),
         'dailyLimitMicroCcd': dailyLimitMicroCcd.toString(),
         'confirmedPriceMicroCcd': confirmedPriceMicroCcd.toString(),
+        'allowedAgents': allowedAgents,
       };
 }
 
@@ -273,6 +337,7 @@ class RiskReadingResult {
     this.refusedReason,
     this.reading,
     this.amountMicroCcd,
+    this.asset = 'CCD',
     this.txHash,
     this.txUrl,
   });
@@ -280,7 +345,10 @@ class RiskReadingResult {
   final bool paid;
   final String? refusedReason;
   final Map<String, dynamic>? reading;
+
+  /// The amount paid, in millionths of [asset] (microCCD for CCD).
   final BigInt? amountMicroCcd;
+  final String asset;
   final String? txHash;
   final String? txUrl;
 }
@@ -436,7 +504,8 @@ class ConcordiumBridge {
     return RiskReadingResult(
       paid: true,
       reading: j['reading'] is Map ? Map<String, dynamic>.from(j['reading'] as Map) : null,
-      amountMicroCcd: BigInt.tryParse('${pay['amountMicroCcd']}'),
+      amountMicroCcd: BigInt.tryParse('${pay['amount'] ?? pay['amountMicroCcd']}'),
+      asset: (pay['asset'] ?? 'CCD').toString(),
       txHash: tx,
       txUrl: pay['url']?.toString(),
     );
@@ -464,16 +533,35 @@ class ConcordiumBridge {
     required String reason,
     required String mode,
     BigInt? priceMicroCcd,
+    String asset = 'CCD',
   }) async {
     try {
       await _postAny('/audit/refusal', {
         'service': 'risk-reading',
         'reason': reason,
         'mode': mode,
-        if (priceMicroCcd != null) 'priceMicroCcd': priceMicroCcd.toString(),
+        'asset': asset,
+        if (priceMicroCcd != null) 'price': priceMicroCcd.toString(),
+        if (priceMicroCcd != null && asset == 'CCD') 'priceMicroCcd': priceMicroCcd.toString(),
       });
     } catch (e) {
       _log.w('refusal not recorded: $e');
+    }
+  }
+
+  /// The owner changed the agent payment rules (an agent allowed or removed, limits
+  /// changed): the change goes into the same hash-chained audit log. Best effort.
+  Future<void> reportPolicyChange(String change,
+      {String? badge, String? asset, Map<String, String>? limits}) async {
+    try {
+      await _postAny('/audit/policy', {
+        'change': change,
+        if (badge != null) 'badge': badge,
+        if (asset != null) 'asset': asset,
+        if (limits != null) 'limits': limits,
+      });
+    } catch (e) {
+      _log.w('policy change not recorded: $e');
     }
   }
 

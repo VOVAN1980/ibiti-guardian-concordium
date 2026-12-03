@@ -21,6 +21,7 @@ void main() {
         maxPerPaymentMicroCcd: BigInt.from(2000000),
         dailyLimitMicroCcd: BigInt.from(10000000),
         confirmedPriceMicroCcd: BigInt.from(1000000),
+        allowedAgents: const ['JyP9UZq1sLSKtgrt5NhHA'],
       );
   const request = {
     'method': 'eth_sendTransaction',
@@ -196,6 +197,50 @@ void main() {
     final s = await bridge.status();
     expect(s.evmLink!.address, '0xabc');
     expect(s.evmLink!.referenceUrl, 'https://f');
+  });
+
+  test('status: prices, the EUDemo balance and today\'s spend per asset', () async {
+    bridge.client = MockClient((_) async => http.Response(
+        jsonEncode({
+          'oracle': {'badge': 'b', 'price': '1000000', 'prices': {'CCD': '1000000', 'EUDemo': '100000', 'XYZ': '5'}},
+          'agentWallet': {'address': 'a', 'balanceMicroCcd': '5', 'tokens': {'EUDemo': '99900000'}},
+          'spentTodayMicroCcd': '1000000',
+          'spentToday': {'CCD': '1000000', 'EUDemo': '200000'},
+        }),
+        200));
+    final s = await bridge.status();
+    expect(s.priceFor('EUDemo'), BigInt.from(100000));
+    expect(s.priceFor('CCD'), BigInt.from(1000000));
+    expect(s.oraclePrices.containsKey('XYZ'), isFalse, reason: 'only assets the wallet knows');
+    expect(s.agentTokens['EUDemo'], BigInt.from(99900000));
+    expect(s.spentFor('EUDemo'), BigInt.from(200000));
+    expect(formatToken(BigInt.from(99900000), 'EUDemo'), '99.9 EUDemo');
+  });
+
+  test('status from a bridge before the stablecoin: CCD only', () async {
+    bridge.client = MockClient((_) async => http.Response(
+        jsonEncode({'oracle': {'badge': 'b', 'price': '1000000'}, 'spentTodayMicroCcd': '3'}), 200));
+    final s = await bridge.status();
+    expect(s.priceFor('CCD'), BigInt.from(1000000));
+    expect(s.priceFor('EUDemo'), isNull);
+    expect(s.spentFor('CCD'), BigInt.from(3));
+  });
+
+  test('the payment decision names the asset and keeps the CCD field names', () {
+    final j = AgentPaymentPolicyDecision(
+      mode: 'autonomous',
+      pinRequired: false,
+      pinConfirmed: false,
+      maxPerPaymentMicroCcd: BigInt.from(500000),
+      dailyLimitMicroCcd: BigInt.from(2000000),
+      confirmedPriceMicroCcd: BigInt.from(100000),
+      allowedAgents: const ['b'],
+      asset: 'EUDemo',
+    ).toJson();
+    expect(j['asset'], 'EUDemo');
+    expect(j['maxPerPayment'], '500000');
+    expect(j['confirmedPrice'], '100000');
+    expect(j['allowedAgents'], ['b']);
   });
 
   test('anchor: null when there is nothing to anchor', () async {

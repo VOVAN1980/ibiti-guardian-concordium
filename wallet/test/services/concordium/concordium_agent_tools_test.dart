@@ -28,6 +28,7 @@ void main() {
   late List<Map<String, dynamic>> payBodies;
   late Future<http.Response> Function(Map<String, dynamic>) payAnswer;
   late String spentOnBridge;
+  Map<String, String>? oraclePrices;
   late List<Map<String, dynamic>> refusals;
 
   const args = {
@@ -63,6 +64,7 @@ void main() {
     payBodies = [];
     refusals = [];
     spentOnBridge = '0';
+    oraclePrices = null;
     payAnswer = (_) async => json({
           'reading': {'risk': 'danger', 'headline': 'Unlimited approval', 'warnings': ['w1']},
           'payment': {'amountMicroCcd': '1000000', 'tx': 'abc', 'url': 'https://x/abc'},
@@ -71,7 +73,7 @@ void main() {
       switch (req.url.path) {
         case '/status':
           return json({
-            'oracle': {'badge': oracleBadge, 'price': '1000000'},
+            'oracle': {'badge': oracleBadge, 'price': '1000000', if (oraclePrices != null) 'prices': oraclePrices},
             'spentTodayMicroCcd': spentOnBridge,
           });
         case '/badge/check':
@@ -104,6 +106,8 @@ void main() {
     expect(p['mode'], 'manual');
     expect(p['pinConfirmed'], isTrue);
     expect(p['confirmedPriceMicroCcd'], '1000000');
+    // The list starts with the oracle (first run) and goes to the bridge with the payment.
+    expect(p['allowedAgents'], [oracleBadge]);
     expect((payBodies.single['request'] as Map)['method'], 'eth_sendTransaction');
     expect(policy.spentToday, BigInt.from(1000000));
     expect(gate.isBusy, isFalse, reason: 'the AI lock is released');
@@ -119,6 +123,67 @@ void main() {
     expect(p['pinRequired'], isFalse);
     expect(p['pinConfirmed'], isFalse);
     expect(gate.isBusy, isFalse);
+  });
+
+  test('the owner removed the oracle from the allowed list: nothing is paid, refusal logged', () async {
+    setMode(AiMode.fullAutonomy);
+    policy.resetForTest(allowedBadges: const []); // the owner's list, saved, without the oracle
+    final out = await buy();
+    expect(out['paid'], isFalse);
+    expect('${out['refused']}', contains('allowed agents'));
+    expect(payBodies, isEmpty);
+    expect(cardsShown, 0);
+    expect(refusals.single['reason'], contains('allowed agents'));
+  });
+
+  test('EUDemo chosen: the card shows EUDemo, the bridge gets the asset and EUDemo limits', () async {
+    setMode(AiMode.guarded);
+    oraclePrices = {'CCD': '1000000', 'EUDemo': '100000'};
+    policy.resetForTest(payToken: 'EUDemo');
+    AiActionSummary? shown;
+    gate.confirmUiOverride = (s) async {
+      cardsShown++;
+      shown = s;
+      return true;
+    };
+    payAnswer = (_) async => json({
+          'reading': {'risk': 'danger', 'headline': 'Unlimited approval'},
+          'payment': {'asset': 'EUDemo', 'amount': '100000', 'tx': 'def', 'url': 'https://x/def'},
+        });
+    final out = await buy();
+    expect(out['paid'], isTrue);
+    expect(out['amount'], '0.1 EUDemo');
+    expect(shown?.assetSymbol, 'EUDemo');
+    expect(shown?.amountLabel, '0.1 EUDemo');
+    final p = payBodies.single['policy'] as Map;
+    expect(p['asset'], 'EUDemo');
+    expect(p['confirmedPrice'], '100000');
+    expect(p['maxPerPayment'], '500000'); // the EUDemo default: 0.5 per payment
+    expect(policy.spentTodayFor('EUDemo'), BigInt.from(100000));
+    expect(policy.spentToday, BigInt.zero, reason: 'nothing counted in CCD');
+  });
+
+  test('EUDemo chosen but the bridge takes only CCD: nothing is paid', () async {
+    setMode(AiMode.fullAutonomy);
+    policy.resetForTest(payToken: 'EUDemo');
+    final out = await buy();
+    expect('${out['error']}', contains('EUDemo'));
+    expect(payBodies, isEmpty);
+    expect(cardsShown, 0);
+  });
+
+  test('EUDemo over its own limit: refused even though CCD limits would fit', () async {
+    setMode(AiMode.fullAutonomy);
+    oraclePrices = {'CCD': '1000000', 'EUDemo': '100000'};
+    policy.resetForTest(
+      payToken: 'EUDemo',
+      stableLimits: AgentPaymentLimits(maxPerPaymentMicroCcd: BigInt.from(50000), dailyMicroCcd: BigInt.from(1000000)),
+    );
+    final out = await buy();
+    expect(out['paid'], isFalse);
+    expect('${out['refused']}', contains('EUDemo'));
+    expect(payBodies, isEmpty);
+    expect(refusals.single['asset'], 'EUDemo');
   });
 
   test('«Советник»: nothing is paid; the refusal goes into the audit log', () async {
