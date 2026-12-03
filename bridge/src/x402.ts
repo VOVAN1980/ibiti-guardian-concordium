@@ -80,7 +80,8 @@ export function facilitatorApp(sponsor: LoadedAccount, payTo: string) {
     for (let attempt = 1; attempt <= 3; attempt++) {
       result = await fac.verify(q.body.paymentPayload, q.body.paymentRequirements);
       const reason = String(result?.invalidReason ?? '');
-      if (result?.isValid || !/ECONNRESET|UNAVAILABLE|socket hang up|DEADLINE_EXCEEDED/i.test(reason)) break;
+      // token_decimals_lookup_failed: reading a stablecoin's decimals hit the same dropped connection.
+      if (result?.isValid || !/ECONNRESET|UNAVAILABLE|socket hang up|DEADLINE_EXCEEDED|token_decimals_lookup_failed/i.test(reason)) break;
       await new Promise((res) => setTimeout(res, 400 * attempt));
     }
     r.json(result);
