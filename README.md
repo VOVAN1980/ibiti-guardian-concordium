@@ -52,11 +52,12 @@ This project makes that agent **accountable on Concordium**:
 | Manual mode: card + PIN, the agent pays 1 CCD over x402 | [aa35ffec…](https://ccdexplorer.io/testnet/transaction/aa35ffec7c669289b4ffac0a7409fd49366a8f0b42788295da216d11a03655c9) |
 | Autonomous mode: the agent pays 1 CCD by itself | [53ddca22…](https://ccdexplorer.io/testnet/transaction/53ddca225196fdaaad4c7106eadd4733c74cf23c51fb128b845ee7a00ba9c7fb) |
 | Paid in the stablecoin: 0.10 EUDemo (allow-listed protocol-level token) over x402, fee sponsored | [774c0a43…](https://ccdexplorer.io/testnet/transaction/774c0a43f595d44078679e75186441f71b1400a19af2a4548c642c5e319c1e19) |
+| The same from the phone app, Manual mode: confirmation card + PIN, 0.10 EUDemo (log entries #33–34) | [817c6b9d…](https://ccdexplorer.io/testnet/transaction/817c6b9d34193e13c94720f33a37d283e65579f0b95648059da9fd4b98903211) |
 | Over a 0.5 CCD limit: refused, nothing paid (log entries #14, #26) | [the log](docs/audit/audit.jsonl) |
 | Oracle not on the owner's list of allowed agents: refused, nothing paid (log entry #27) | [the log](docs/audit/audit.jsonl) |
 | Wallet EVM address `0x73761D…8d9015` registered in CIS-8, signed by the wallet's key (`registerExternalKey`) | [ca386070…](https://ccdexplorer.io/testnet/transaction/ca3860707166038c423f77a62fc2f256ea83cdf967152778598f0250f988e3cc) |
 | …and set as the Guardian agent's external reference (`setExternalReference`) | [b71d3aff…](https://ccdexplorer.io/testnet/transaction/b71d3affed8ab680e13583cb30157f33f4d18b0bff0fa2ebfda36c825b919a6e) |
-| Audit log anchored (`RegisterData` = `GUARDIAN-AUDIT/v1\|<seq>\|<head hash>`) | [#9: 36ab71f6…](https://ccdexplorer.io/testnet/transaction/36ab71f673cd96944ebe579d3a49c8c4a6f2a5eeda02c37eb3e40e990e69ac0d) · [#14: b509fb2a…](https://ccdexplorer.io/testnet/transaction/b509fb2a88e65d9a158adedadca808c1fc15b2c572e28113844c00ca4c6730f1) · [#15: a1dc69ce…](https://ccdexplorer.io/testnet/transaction/a1dc69ceda28ba5a93b71ea02d4719b43d6b8a3e7f27aec863810968065ddfba) · [#27: 52555015…](https://ccdexplorer.io/testnet/transaction/525550159e019f12998d86c8ddd02dd4c0f5cc5cc4f7ae35f43663da0e40750e) |
+| Audit log anchored (`RegisterData` = `GUARDIAN-AUDIT/v1\|<seq>\|<head hash>`) | [#9: 36ab71f6…](https://ccdexplorer.io/testnet/transaction/36ab71f673cd96944ebe579d3a49c8c4a6f2a5eeda02c37eb3e40e990e69ac0d) · [#14: b509fb2a…](https://ccdexplorer.io/testnet/transaction/b509fb2a88e65d9a158adedadca808c1fc15b2c572e28113844c00ca4c6730f1) · [#15: a1dc69ce…](https://ccdexplorer.io/testnet/transaction/a1dc69ceda28ba5a93b71ea02d4719b43d6b8a3e7f27aec863810968065ddfba) · [#27: 52555015…](https://ccdexplorer.io/testnet/transaction/525550159e019f12998d86c8ddd02dd4c0f5cc5cc4f7ae35f43663da0e40750e) · [#34: bde09068…](https://ccdexplorer.io/testnet/transaction/bde0906896c98ceefc61bf26d2a61dae86143c64c9237bcf2a862ec3488975e4) |
 
 The owner proof record can be checked too: its SHA-256 equals the hash in the `ownerProof` metadata on chain.
 
@@ -72,11 +73,12 @@ npm run verify-audit
 ```
 
 ```
-hash chain: 28 entries, intact
+hash chain: 35 entries, intact
 OK   anchor #9 by 4n9fxhXW…vd71i1  https://ccdexplorer.io/testnet/transaction/36ab71f6…
 OK   anchor #14 by 4n9fxhXW…vd71i1  https://ccdexplorer.io/testnet/transaction/b509fb2a…
 OK   anchor #15 by 4n9fxhXW…vd71i1  https://ccdexplorer.io/testnet/transaction/a1dc69ce…
 OK   anchor #27 by 4n9fxhXW…vd71i1  https://ccdexplorer.io/testnet/transaction/52555015…
+OK   anchor #34 by 4n9fxhXW…vd71i1  https://ccdexplorer.io/testnet/transaction/bde09068…
 VERIFIED: the log matches what is anchored on Concordium.
 ```
 
