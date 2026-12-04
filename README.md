@@ -63,8 +63,9 @@ The owner proof record can be checked too: its SHA-256 equals the hash in the `o
 
 ## Verify the audit log yourself
 
-The log of the recorded demo, `npm run demo` runs (CCD and EUDemo payments, refusals) and the EVM address link is in [`docs/audit/`](docs/audit). This reads every anchor back from the chain
-and recomputes the hash chain. No keys are needed:
+[`docs/audit/`](docs/audit) holds the audit log behind this README: the recorded demo, the `npm run demo` runs
+(CCD and EUDemo payments, refusals), the phone payment and the EVM address link. The check below reads
+every anchor back from the chain and recomputes the hash chain. No keys are needed:
 
 ```
 cd bridge
